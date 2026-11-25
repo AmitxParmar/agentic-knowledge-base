@@ -115,8 +115,14 @@ impl Ingestor {
             return Ok(Outcome::Stale);
         }
 
-        let Some((slot_id, tenant_id)) = sqlx::query_as::<_, (Uuid, Uuid)>(
-            "select slot_id, tenant_id from parking.slot_sensor where device_id = $1 and channel = $2",
+        // Map the channel to a slot. The slot code is carried along because the
+        // incident title is built from it and this is the only query that knows
+        // both halves of the mapping.
+        let Some((slot_id, tenant_id, slot_code)) = sqlx::query_as::<_, (Uuid, Uuid, String)>(
+            "select ss.slot_id, ss.tenant_id, s.code
+             from parking.slot_sensor ss
+             join parking.slot s on s.id = ss.slot_id
+             where ss.device_id = $1 and ss.channel = $2",
         )
         .bind(obs.device_id)
         .bind(&obs.channel)
@@ -224,6 +230,22 @@ impl Ingestor {
 
         tx.commit().await?;
         self.reset(slot_id);
+
+        // Rules run after the commit: a rule failure must never undo real
+        // occupancy, and the worker sweep re-checks the same conditions.
+        if let Err(err) = crate::incidents::on_transition(
+            db,
+            tenant_id,
+            slot_id,
+            obs.device_id,
+            &slot_code,
+            target,
+            obs.occurred_at,
+        )
+        .await
+        {
+            tracing::warn!(%err, %slot_id, "incident rules failed after transition");
+        }
 
         Ok(Outcome::Transitioned {
             slot_id,

@@ -7,6 +7,7 @@
 
 pub mod api;
 pub mod db;
+pub mod incidents;
 pub mod parking;
 pub mod parking_events;
 pub mod simulator;

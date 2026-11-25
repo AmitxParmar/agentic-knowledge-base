@@ -373,6 +373,15 @@ async fn sweep_loop(settings: Settings, db: PgPool, events: broadcast::Sender<De
                     Ok(_) => {}
                     Err(err) => tracing::error!(%err, "parking expiry sweep failed"),
                 }
+                // Same tick: silence and cooled-down flapping are time-based,
+                // so they need a clock, not a frame.
+                match crate::incidents::sweep(&db).await {
+                    Ok((opened, resolved)) if opened + resolved > 0 => {
+                        tracing::info!(opened, resolved, "incident sweep");
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(%err, "incident sweep failed"),
+                }
             }
             _ = retention.tick() => {
                 match sqlx::query(
