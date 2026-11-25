@@ -20,7 +20,8 @@ approved separately. Do not implement a later phase early.
 | M3 | Event engine + simulator — [implemented, gates pass](M3_EVENTS_SIMULATOR.md) |
 | M4 | Incident engine — [implemented, gates pass](M4_INCIDENT_ENGINE.md), 3 of 10 rules |
 | M5 | Read-only MCP — [implemented, subset](M5_MCP_READ_ONLY.md), no `docs-mcp` |
-| Next | M6 Investigator and RAG |
+| M6 | Investigator — [implemented, subset](M6_INVESTIGATOR.md), no eval set |
+| Next | M7 Approval and controlled actions |
 
 ## 2. How to run this with coding agents
 
@@ -136,6 +137,8 @@ deferred, tenant isolation is delegated to deployment.
 
 ### M6 — Investigator and RAG
 
+Detail: [M6_INVESTIGATOR](M6_INVESTIGATOR.md).
+
 - One LangGraph graph with budgets.
 - MCP evidence + manual/postmortem retrieval.
 - Structured report, citation validator, degraded mode.
@@ -145,6 +148,9 @@ deferred, tenant isolation is delegated to deployment.
 
 **Exit:** reference incident report cites a slot event and a doc chunk; unsafe
 action requests = 0; model outage returns a valid degraded report.
+
+Status: [implemented, subset](M6_INVESTIGATOR.md); in-process only (no route,
+no persistence), 13 gates pass, evaluation dataset deferred.
 
 ### M7 — Approval and controlled actions
 
@@ -222,9 +228,8 @@ Next phase ready? yes/no
 | M2 | Hold TTL 10 min, 15 min check-in/grace, exclusion constraint over app checks | 2026-11-24 | — |
 | M3 | Debounce 3 samples, 30 s lateness, counters in memory (`shortcut:`), no `calibration` table | 2026-11-25 | — |
 | M4 | 3 V1 rules, rules after commit + heartbeat sweep, active partial unique dedupe, machine `fixed` closure, no SSE | 2026-11-25 | — |
-| M4 | | | |
 | M5 | Python MCP servers over hub HTTP, stdio, token scopes gate tool registration, `docs-mcp` deferred | 2026-11-25 | [0018](../adr/0018-python-mcp-servers-over-hub-http.md) |
-| M6 | | | |
+| M6 | In-process investigator, report is data (no persistence/route), allowlist inside the invoker, uncited causes become unknowns, no eval set | 2026-11-25 | — |
 | M7 | | | |
 | M8 | | | |
 | M9 | | | |

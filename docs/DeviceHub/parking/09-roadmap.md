@@ -20,7 +20,7 @@ phase-number collision in the original plan.
 | **M3** | Events and simulator | Slot transitions, debounce, 200-slot simulator | Synthetic fleet drives states without duplicate events |
 | **M4** | Incident engine | 10 deterministic rules, lifecycle, evidence | Known faults open one incident each, no duplicates |
 | **M5** | MCP read-only | IoT + parking servers (docs deferred) | Independent MCP client lists and calls every tool |
-| **M6** | Investigator | One LangGraph agent + RAG + report | Reference incident report cites event + doc chunk |
+| **M6** | Investigator | One LangGraph agent + RAG + report (in-process) | Reference incident report cites event + doc chunk |
 | **M7** | Approval and actions | Action catalog, approval UI/API, audit | No action executes without a decision row |
 | **M8** | Durability | Queue, checkpoints, leases, resume | Worker kill → resume → one report |
 | **M9** | Observability and eval | OTel, Langfuse, metrics, 50 scenarios | SLOs measured; single vs multi-agent compared |
@@ -94,6 +94,10 @@ Status: [implemented, subset](M5_MCP_READ_ONLY.md) — `iot-mcp` + `parking-mcp`
 - Structured report schema.
 - Degraded deterministic mode.
 - Evaluation seed set.
+
+Status: [implemented, subset](M6_INVESTIGATOR.md) — graph, citation validator,
+degraded mode and allowlist in place; evaluation seed set deferred, nothing
+persisted or exposed yet.
 
 ### M7 — Approval and actions
 
