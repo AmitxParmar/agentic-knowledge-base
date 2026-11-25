@@ -21,7 +21,8 @@ approved separately. Do not implement a later phase early.
 | M4 | Incident engine — [implemented, gates pass](M4_INCIDENT_ENGINE.md), 3 of 10 rules |
 | M5 | Read-only MCP — [implemented, subset](M5_MCP_READ_ONLY.md), no `docs-mcp` |
 | M6 | Investigator — [implemented, subset](M6_INVESTIGATOR.md), no eval set |
-| Next | M7 Approval and controlled actions |
+| M7 | Approval and actions — [implemented, subset](M7_APPROVAL_ACTIONS.md), no UI/worker |
+| Next | M8 Durable workflows |
 
 ## 2. How to run this with coding agents
 
@@ -154,6 +155,8 @@ no persistence), 13 gates pass, evaluation dataset deferred.
 
 ### M7 — Approval and controlled actions
 
+Detail: [M7_APPROVAL_ACTIONS](M7_APPROVAL_ACTIONS.md), [ADR-0019](../adr/0019-role-bearing-demo-tokens.md).
+
 - `core.action_request` + `core.action_approval`.
 - Action catalog, risk tiers, policy gate.
 - Operator approve/reject; executor; verification; audit.
@@ -162,6 +165,9 @@ no persistence), 13 gates pass, evaluation dataset deferred.
 
 **Exit:** no execution without a decision row; duplicate approval does not
 double-execute; target change after approval fails safely.
+
+Status: [implemented, subset](M7_APPROVAL_ACTIONS.md); 6 catalog types, decision
+by operator token, in-request executor, no approval UI, no background worker.
 
 ### M8 — Durable workflows
 
@@ -230,7 +236,7 @@ Next phase ready? yes/no
 | M4 | 3 V1 rules, rules after commit + heartbeat sweep, active partial unique dedupe, machine `fixed` closure, no SSE | 2026-11-25 | — |
 | M5 | Python MCP servers over hub HTTP, stdio, token scopes gate tool registration, `docs-mcp` deferred | 2026-11-25 | [0018](../adr/0018-python-mcp-servers-over-hub-http.md) |
 | M6 | In-process investigator, report is data (no persistence/route), allowlist inside the invoker, uncited causes become unknowns, no eval set | 2026-11-25 | — |
-| M7 | | | |
+| M7 | Role from presented token (fail closed), no auto-approval, in-request executor with conditional claim, low-risk types record only, incident status untouched | 2026-11-25 | [0019](../adr/0019-role-bearing-demo-tokens.md) |
 | M8 | | | |
 | M9 | | | |
 | M10 | | | |

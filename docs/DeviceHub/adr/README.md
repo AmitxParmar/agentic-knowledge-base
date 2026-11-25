@@ -22,6 +22,7 @@ Each ADR records one significant decision: context, the decision, alternatives, 
 | [0016](0016-parking-first-class-domain.md) | Parking is a first-class product domain | Accepted |
 | [0017](0017-mcp-read-only-actions-via-rust.md) | Read-only MCP; actions go through Rust and human approval | Accepted |
 | [0018](0018-python-mcp-servers-over-hub-http.md) | Python MCP servers over the hub HTTP API, stdio transport | Accepted |
+| [0019](0019-role-bearing-demo-tokens.md) | Role comes from which demo token is presented; approvals fail closed | Accepted |
 
 ## Template
 

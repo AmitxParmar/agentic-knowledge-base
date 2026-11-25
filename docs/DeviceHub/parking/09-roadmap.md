@@ -21,7 +21,7 @@ phase-number collision in the original plan.
 | **M4** | Incident engine | 10 deterministic rules, lifecycle, evidence | Known faults open one incident each, no duplicates |
 | **M5** | MCP read-only | IoT + parking servers (docs deferred) | Independent MCP client lists and calls every tool |
 | **M6** | Investigator | One LangGraph agent + RAG + report (in-process) | Reference incident report cites event + doc chunk |
-| **M7** | Approval and actions | Action catalog, approval UI/API, audit | No action executes without a decision row |
+| **M7** | Approval and actions | Action catalog, decision API, audit (UI deferred) | No action executes without a decision row |
 | **M8** | Durability | Queue, checkpoints, leases, resume | Worker kill → resume → one report |
 | **M9** | Observability and eval | OTel, Langfuse, metrics, 50 scenarios | SLOs measured; single vs multi-agent compared |
 | **M10** | Production readiness | Security, CI/CD, docs, demo | End-to-end demo + known limitations |
@@ -106,6 +106,10 @@ persisted or exposed yet.
 - Operator approve/reject.
 - Execution, verification, audit.
 - No agent execution path.
+
+Status: [implemented, subset](M7_APPROVAL_ACTIONS.md) — catalog, policy gate,
+operator/token decisions, conditional-claim execution and audit in the Rust hub;
+approval UI and a background executor are deferred.
 
 ### M8 — Durability
 
