@@ -364,6 +364,15 @@ async fn sweep_loop(settings: Settings, db: PgPool, events: broadcast::Sender<De
                 if let Err(err) = mark_offline(&settings, &db, &events).await {
                     tracing::error!(%err, "offline sweep failed");
                 }
+                // Same tick as the offline sweep: cheap, and keeps stale holds
+                // from blocking a slot forever.
+                match crate::parking::expire(&db).await {
+                    Ok((expired, no_shows)) if expired + no_shows > 0 => {
+                        tracing::info!(expired, no_shows, "parking expiry sweep");
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(%err, "parking expiry sweep failed"),
+                }
             }
             _ = retention.tick() => {
                 match sqlx::query(

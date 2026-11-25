@@ -23,6 +23,7 @@ async fn migrations_apply_and_seed_once() {
     // Start from a clean slate so reruns behave the same way. The migration
     // ledger lives in `public`, so it must go too.
     for statement in [
+        "drop schema if exists parking cascade",
         "drop schema if exists core cascade",
         "drop table if exists _sqlx_migrations",
     ] {
@@ -49,10 +50,17 @@ async fn migrations_apply_and_seed_once() {
         .await
         .expect("count devices");
 
+    let slots: i64 = sqlx::query_scalar("select count(*) from parking.slot")
+        .fetch_one(&pool)
+        .await
+        .expect("count parking slots");
+
     assert_eq!(tenants, 1, "seed must be idempotent");
     assert_eq!(devices, 1, "seed must be idempotent");
+    assert_eq!(slots, 3, "parking seed must be idempotent");
 
     for statement in [
+        "drop schema parking cascade",
         "drop schema core cascade",
         "drop table if exists _sqlx_migrations",
     ] {

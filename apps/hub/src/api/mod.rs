@@ -1,6 +1,7 @@
 //! HTTP surface: health, read endpoints, and the SSE stream.
 
 mod auth;
+mod parking;
 mod routes;
 pub mod sse;
 
@@ -9,7 +10,7 @@ use std::time::Duration;
 use axum::{
     http::{header, HeaderValue, Method},
     middleware,
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -24,6 +25,13 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/devices/{id}/telemetry", get(routes::list_telemetry))
         .route("/v1/stream", get(sse::stream))
         .route("/v1/stats", get(routes::stats))
+        .route("/v1/parking/lots", get(parking::list_lots))
+        .route("/v1/parking/availability", get(parking::list_availability))
+        .route("/v1/parking/reservations", post(parking::hold))
+        .route(
+            "/v1/parking/reservations/{id}/{action}",
+            post(parking::transition),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
@@ -38,7 +46,7 @@ pub fn router(state: AppState) -> Router {
 
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
-        .allow_methods([Method::GET])
+        .allow_methods([Method::GET, Method::POST])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
         .max_age(Duration::from_secs(600));
 
