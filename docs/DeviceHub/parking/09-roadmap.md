@@ -68,11 +68,13 @@ Status: [implemented, gates pass](M3_EVENTS_SIMULATOR.md).
 
 ### M4 — Incident engine
 
-- Rules `PARK-001`–`PARK-010`.
-- Dedupe, severity, lifecycle, timeline.
-- Evidence capture and pinning.
-- Incident API and SSE.
-- Always-on hub required from here.
+Status: [implemented, gates pass](M4_INCIDENT_ENGINE.md) — 3 of 10 rules, no SSE yet.
+
+- Rules `PARK-003` (unreserved occupancy), `PARK-005` (sensor offline), `PARK-006` (flapping).
+- Dedupe via active partial unique index; occurrences instead of duplicate rows.
+- Severity fixed per rule; lifecycle, timeline, evidence capture.
+- Incident API: list, detail, explicit resolve.
+- Remaining rules need logical slot state / lot count sensors (M5+).
 
 ### M5 — MCP read-only
 

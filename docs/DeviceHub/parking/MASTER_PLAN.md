@@ -18,7 +18,8 @@ approved separately. Do not implement a later phase early.
 | M1 | Domain, data, events, MCP, agent, approval docs — drafted (uncommitted) |
 | M2 | Booking engine — [implemented, gates pass](M2_BOOKING_ENGINE.md) |
 | M3 | Event engine + simulator — [implemented, gates pass](M3_EVENTS_SIMULATOR.md) |
-| Next | M4 incident engine |
+| M4 | Incident engine — [implemented, gates pass](M4_INCIDENT_ENGINE.md), 3 of 10 rules |
+| Next | M5 MCP read-only |
 
 ## 2. How to run this with coding agents
 
@@ -100,15 +101,19 @@ duplicate frames do not duplicate events.
 
 ### M4 — Incident engine
 
-- Rules `PARK-001`–`PARK-010`.
-- Dedupe, severity, lifecycle, timeline.
-- Evidence capture and pinning before the 48 h sweep.
-- Incident API + SSE.
+Detail: [M4_INCIDENT_ENGINE](M4_INCIDENT_ENGINE.md).
+
+- `core.incident` + `core.incident_evidence`, dedupe by active partial unique index.
+- V1 rules: `PARK-003` unreserved occupancy, `PARK-005` sensor offline, `PARK-006` flapping.
+- Lifecycle `open` → `resolved` with a recorded resolution; sweep closes ended conditions.
+- Incident API (list, detail + evidence, resolve). SSE deferred.
 
 **Decide first:** cooldowns, evidence window, which rules are V1.
 
 **Exit:** each fault scenario opens exactly one incident; resolution is explicit;
 no duplicate active incident.
+
+Status: [implemented, gates pass](M4_INCIDENT_ENGINE.md); 3 of 10 rules, no SSE.
 
 ### M5 — Read-only MCP
 
@@ -209,6 +214,7 @@ Next phase ready? yes/no
 |---|---|---|---|
 | M2 | Hold TTL 10 min, 15 min check-in/grace, exclusion constraint over app checks | 2026-11-24 | — |
 | M3 | Debounce 3 samples, 30 s lateness, counters in memory (`shortcut:`), no `calibration` table | 2026-11-25 | — |
+| M4 | 3 V1 rules, rules after commit + heartbeat sweep, active partial unique dedupe, machine `fixed` closure, no SSE | 2026-11-25 | — |
 | M4 | | | |
 | M5 | | | |
 | M6 | | | |
