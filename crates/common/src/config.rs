@@ -22,7 +22,13 @@ pub struct Settings {
     /// Knowledge Base API already owns in its own service.
     pub database_url: String,
     /// Bearer token for `/v1/*`. Demo-only; see `SECURITY.md` for the real design.
+    /// Presenting it makes the caller an `agent`: read plus action *requests*.
     pub api_token: String,
+    /// Optional token that makes the caller an `operator`: the only role that can
+    /// approve or reject an action. Unset means nobody can approve (fail closed).
+    pub operator_token: Option<String>,
+    /// Optional token for `admin`, which may approve across the whole tenant.
+    pub admin_token: Option<String>,
     pub bind: SocketAddr,
     pub cors_origins: Vec<String>,
     pub db_max_connections: u32,
@@ -56,6 +62,8 @@ impl Settings {
     {
         let database_url = required(&get, "HUB_DATABASE_URL")?;
         let api_token = required(&get, "HUB_API_TOKEN")?;
+        let operator_token = optional(&get, "HUB_OPERATOR_TOKEN");
+        let admin_token = optional(&get, "HUB_ADMIN_TOKEN");
 
         let port: u16 = parse_or(&get, "PORT", 8080)?;
         let host = optional(&get, "HUB_BIND_HOST").unwrap_or_else(|| "0.0.0.0".to_string());
@@ -80,6 +88,8 @@ impl Settings {
         Ok(Self {
             database_url,
             api_token,
+            operator_token,
+            admin_token,
             bind,
             cors_origins,
             db_max_connections: parse_or(&get, "DB_MAX_CONNECTIONS", 5)?,

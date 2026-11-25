@@ -1,5 +1,6 @@
 //! HTTP surface: health, read endpoints, and the SSE stream.
 
+mod actions;
 mod auth;
 mod incidents;
 mod parking;
@@ -30,6 +31,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/incidents", get(incidents::list))
         .route("/v1/incidents/{id}", get(incidents::detail))
         .route("/v1/incidents/{id}/resolve", post(incidents::resolve))
+        .route("/v1/agent/actions", post(actions::create))
+        .route("/v1/actions", get(actions::list))
+        .route("/v1/actions/{id}", get(actions::detail))
+        .route("/v1/actions/{id}/decision", post(actions::decision))
+        .route("/v1/actions/{id}/cancel", post(actions::cancel))
         .route("/v1/parking/availability", get(parking::list_availability))
         .route(
             "/v1/parking/lots/{id}/states",
