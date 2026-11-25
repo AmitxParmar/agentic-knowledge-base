@@ -19,7 +19,8 @@ approved separately. Do not implement a later phase early.
 | M2 | Booking engine — [implemented, gates pass](M2_BOOKING_ENGINE.md) |
 | M3 | Event engine + simulator — [implemented, gates pass](M3_EVENTS_SIMULATOR.md) |
 | M4 | Incident engine — [implemented, gates pass](M4_INCIDENT_ENGINE.md), 3 of 10 rules |
-| Next | M5 MCP read-only |
+| M5 | Read-only MCP — [implemented, subset](M5_MCP_READ_ONLY.md), no `docs-mcp` |
+| Next | M6 Investigator and RAG |
 
 ## 2. How to run this with coding agents
 
@@ -117,15 +118,21 @@ Status: [implemented, gates pass](M4_INCIDENT_ENGINE.md); 3 of 10 rules, no SSE.
 
 ### M5 — Read-only MCP
 
-- `iot-mcp`, `parking-mcp`, `docs-mcp`.
+Detail: [M5_MCP_READ_ONLY](M5_MCP_READ_ONLY.md), [ADR-0018](../adr/0018-python-mcp-servers-over-hub-http.md).
+
+- `iot-mcp`, `parking-mcp` in Python over hub HTTP (`docs-mcp` deferred: no docs
+  endpoint exists to call).
 - Typed tools, response envelope, limits, errors.
-- Per-run scoped token.
+- Per-run scoped token; tenant from the token, never from tool input.
 - Independent client test.
 
 **Decide first:** stdio vs streamable HTTP; one process or three.
 
 **Exit:** every tool lists and calls; cross-tenant returns `NOT_FOUND`; no write
 tool exists.
+
+Status: [implemented, subset](M5_MCP_READ_ONLY.md); stdio, 8 tools, `docs-mcp`
+deferred, tenant isolation is delegated to deployment.
 
 ### M6 — Investigator and RAG
 
@@ -216,7 +223,7 @@ Next phase ready? yes/no
 | M3 | Debounce 3 samples, 30 s lateness, counters in memory (`shortcut:`), no `calibration` table | 2026-11-25 | — |
 | M4 | 3 V1 rules, rules after commit + heartbeat sweep, active partial unique dedupe, machine `fixed` closure, no SSE | 2026-11-25 | — |
 | M4 | | | |
-| M5 | | | |
+| M5 | Python MCP servers over hub HTTP, stdio, token scopes gate tool registration, `docs-mcp` deferred | 2026-11-25 | [0018](../adr/0018-python-mcp-servers-over-hub-http.md) |
 | M6 | | | |
 | M7 | | | |
 | M8 | | | |

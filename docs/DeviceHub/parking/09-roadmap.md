@@ -19,7 +19,7 @@ phase-number collision in the original plan.
 | **M2** | Booking engine | Lot/zone/slot CRUD, holds, reservations | 50 concurrent bookings → one winner |
 | **M3** | Events and simulator | Slot transitions, debounce, 200-slot simulator | Synthetic fleet drives states without duplicate events |
 | **M4** | Incident engine | 10 deterministic rules, lifecycle, evidence | Known faults open one incident each, no duplicates |
-| **M5** | MCP read-only | IoT, parking, docs servers | Independent MCP client lists and calls every tool |
+| **M5** | MCP read-only | IoT + parking servers (docs deferred) | Independent MCP client lists and calls every tool |
 | **M6** | Investigator | One LangGraph agent + RAG + report | Reference incident report cites event + doc chunk |
 | **M7** | Approval and actions | Action catalog, approval UI/API, audit | No action executes without a decision row |
 | **M8** | Durability | Queue, checkpoints, leases, resume | Worker kill → resume → one report |
@@ -78,10 +78,13 @@ Status: [implemented, gates pass](M4_INCIDENT_ENGINE.md) — 3 of 10 rules, no S
 
 ### M5 — MCP read-only
 
-- Three servers with typed tools.
-- Per-run scoped tokens.
-- Timeouts, pagination, error codes.
-- Independent client test.
+Status: [implemented, subset](M5_MCP_READ_ONLY.md) — `iot-mcp` + `parking-mcp`,
+8 tools, stdio.
+
+- ~~Three~~ Two servers with typed tools (`docs-mcp` needs a docs endpoint first).
+- Per-run scoped tokens; scopes decide which tools even exist.
+- Timeouts, limits, error codes, response envelope.
+- Independent client test (16 tests) + stdio smoke.
 - No write tools.
 
 ### M6 — Investigator
