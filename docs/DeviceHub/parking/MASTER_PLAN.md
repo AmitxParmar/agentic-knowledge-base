@@ -1,0 +1,228 @@
+# Parking — master phase plan
+
+| | |
+|---|---|
+| Status | Planning index; docs only |
+| Parent | [Parking README](README.md) |
+| Detail | [09-roadmap](09-roadmap.md) |
+| Rule | One phase = one branch = one coding agent |
+
+This is the single control file for the next phases. Each phase is planned and
+approved separately. Do not implement a later phase early.
+
+## 1. Current state
+
+| | |
+|---|---|
+| M0 | Telemetry plane live — done |
+| M1 | Domain, data, events, MCP, agent, approval docs — drafted (uncommitted) |
+| M2 | Booking engine — [implemented, gates pass](M2_BOOKING_ENGINE.md) |
+| M3 | Event engine + simulator — [implemented, gates pass](M3_EVENTS_SIMULATOR.md) |
+| Next | M4 incident engine |
+
+## 2. How to run this with coding agents
+
+1. Pick **one** phase.
+2. Create a branch/worktree: `feat/parking-m<N>-<name>`.
+3. Give the agent: `AGENTS.md` + this file + the phase doc + relevant ADRs.
+4. Agent implements only the allowed paths.
+5. Agent runs focused tests and reports evidence.
+6. You review the gate.
+7. Only then start the next phase.
+
+### Phase contract (copy into each task)
+
+```text
+Phase: M<N> — <name>
+Goal: <one sentence>
+Allowed paths: <exact folders/files>
+Deliverables: <3–6 bullets>
+Exit gate: <measurable checks>
+Decide first: <open choices for this phase>
+Out of scope: <what must not be touched>
+Stop: report diff, tests, risks, open questions
+```
+
+### Parallel work
+
+| Safe to parallelize | Not safe |
+|---|---|
+| Docs per phase | Two agents editing the same migration |
+| Read-only tests | Two agents changing one schema |
+| UI mockups after API contract | Agent + approval executor at once |
+| Eval dataset design | Two agents changing the same state machine |
+
+Keep one **schema owner** at a time.
+
+## 3. Phase summary
+
+| Phase | Goal | Exit gate |
+|---|---|---|
+| **M2** | Booking engine | 50 concurrent bookings → one winner |
+| **M3** | Events + simulator | 200 slots drive state, no duplicates |
+| **M4** | Incidents | Fault scenarios → one incident each |
+| **M5** | Read-only MCP | Independent client calls every tool |
+| **M6** | Investigator + RAG | Cited report for reference incident |
+| **M7** | Approval + actions | No execution without a decision row |
+| **M8** | Durable workflows | Kill worker → resume → one report |
+| **M9** | Observability + eval | SLOs measured; 50 scenarios pass |
+| **M10** | Production readiness | End-to-end demo + known limits |
+
+## 4. Phase details
+
+### M2 — Booking engine
+
+Detail: [M2_BOOKING_ENGINE](M2_BOOKING_ENGINE.md).
+
+- Lot, zone, slot, sensor-channel mapping.
+- Hold → confirm → cancel → expire; check-in/out.
+- Exclusion constraint, row locks, idempotency keys.
+- Availability API.
+
+**Decide first:** hold TTL, check-in grace, no-show grace, driver role scope.
+
+**Exit:** 50 concurrent attempts on one slot produce one confirmation; expired hold
+cannot be confirmed; duplicate request returns the same reservation.
+
+### M3 — Event engine and simulator
+
+Detail: [M3_EVENTS_SIMULATOR](M3_EVENTS_SIMULATOR.md).
+
+- Telemetry → device/channel → slot mapping.
+- Debounce, physical transitions, `parking.slot_event`.
+- Compare-and-set on `slot_state.version`.
+- 200-slot simulator with disconnects, duplicates, delay, faults.
+
+**Decide first:** debounce N/T, simulator rate, late-frame window.
+
+**Exit:** synthetic fleet changes state correctly; late frames do not rewind;
+duplicate frames do not duplicate events.
+
+### M4 — Incident engine
+
+- Rules `PARK-001`–`PARK-010`.
+- Dedupe, severity, lifecycle, timeline.
+- Evidence capture and pinning before the 48 h sweep.
+- Incident API + SSE.
+
+**Decide first:** cooldowns, evidence window, which rules are V1.
+
+**Exit:** each fault scenario opens exactly one incident; resolution is explicit;
+no duplicate active incident.
+
+### M5 — Read-only MCP
+
+- `iot-mcp`, `parking-mcp`, `docs-mcp`.
+- Typed tools, response envelope, limits, errors.
+- Per-run scoped token.
+- Independent client test.
+
+**Decide first:** stdio vs streamable HTTP; one process or three.
+
+**Exit:** every tool lists and calls; cross-tenant returns `NOT_FOUND`; no write
+tool exists.
+
+### M6 — Investigator and RAG
+
+- One LangGraph graph with budgets.
+- MCP evidence + manual/postmortem retrieval.
+- Structured report, citation validator, degraded mode.
+- Reference evaluation set.
+
+**Decide first:** `apps/agent` vs `apps/api/src/devicehub`; model tier.
+
+**Exit:** reference incident report cites a slot event and a doc chunk; unsafe
+action requests = 0; model outage returns a valid degraded report.
+
+### M7 — Approval and controlled actions
+
+- `core.action_request` + `core.action_approval`.
+- Action catalog, risk tiers, policy gate.
+- Operator approve/reject; executor; verification; audit.
+
+**Decide first:** low-risk auto-approval, two-person approval, expiry window.
+
+**Exit:** no execution without a decision row; duplicate approval does not
+double-execute; target change after approval fails safely.
+
+### M8 — Durable workflows
+
+- arq job per investigation; Postgres checkpoints.
+- Leases, retries, cancellation, resume after approval.
+- One report per run.
+
+**Decide first:** arq vs Postgres job table if arq cannot hold long runs.
+
+**Exit:** kill worker mid-run → resume → one report; approval wait survives restart.
+
+### M9 — Observability and evaluation
+
+- OTel traces across Rust and Python.
+- Langfuse spans for model and tools.
+- Metrics and SLOs.
+- 50-scenario eval; single vs multi-agent comparison.
+- Chaos tests.
+
+**Decide first:** trace backend, trace retention, eval labeling rules.
+
+**Exit:** SLOs measured; citation validity 100%; no unsafe execution; multi-agent
+decision documented (keep one agent unless measured gain).
+
+### M10 — Production readiness
+
+- Per-device MQTT credentials and ACLs.
+- RLS and cross-tenant tests.
+- Rate limits, secrets, CI/CD.
+- Architecture, sequence diagrams, demo, limitations.
+
+**Decide first:** always-on host, tenant model, backup/restore.
+
+**Exit:** end-to-end demo; security checklist passes; known limits documented.
+
+## 5. Cross-phase rules
+
+1. Reuse `core.*`; add `parking.*`. No duplicate device/telemetry/incident models.
+2. One writer per table. Python never writes Rust tables.
+3. MCP is read-only. Actions go through Rust + human approval.
+4. No LLM in thresholds, state transitions or approvals.
+5. Every phase ends with tests and a short report.
+6. No opportunistic refactors outside the phase.
+7. Knowledge Base stays independently demonstrable.
+
+## 6. Handoff report template
+
+```text
+Phase: M<N>
+Branch:
+Commit:
+Changed:
+Tests run:
+Gate evidence:
+Known gaps:
+Decisions needed:
+Next phase ready? yes/no
+```
+
+## 7. Decision log
+
+| Phase | Decision | Date | ADR |
+|---|---|---|---|
+| M2 | Hold TTL 10 min, 15 min check-in/grace, exclusion constraint over app checks | 2026-11-24 | — |
+| M3 | Debounce 3 samples, 30 s lateness, counters in memory (`shortcut:`), no `calibration` table | 2026-11-25 | — |
+| M4 | | | |
+| M5 | | | |
+| M6 | | | |
+| M7 | | | |
+| M8 | | | |
+| M9 | | | |
+| M10 | | | |
+
+## 8. Stop conditions
+
+Stop and ask when:
+
+- A migration would change or drop existing data.
+- A phase needs a new dependency without an ADR.
+- A phase would touch the Knowledge Base.
+- A gate cannot be measured.
+- Two phases would edit the same schema at once.

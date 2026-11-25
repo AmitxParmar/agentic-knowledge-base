@@ -99,7 +99,14 @@ After coding:
 
 Build order per [PROJECT_SCOPE](PROJECT_SCOPE.md) §2: S0 Foundations, S1 First vertical slice, S2 Platform depth, S3 Intelligence, S4 Experience, S5 Hardening.
 
-**Only Phase 1 / S0 Foundations is authorized.** Do not start Phase 2 or implement the first telemetry vertical slice until the user explicitly asks.
+**As of 2026-11-23:** Phase 1 / S0 and Phase 2 telemetry are complete. The telemetry plane is live: board → bridge → EMQX → Rust hub → Neon → dashboard.
+
+**Parking is documentation only.** No parking implementation (tables, APIs, MCP servers, agent workflows or UI) is authorized. The parking design, milestones `M0–M10`, and the investigator spec live in `docs/DeviceHub/parking/` and `docs/specs/parking-investigator.md`.
+
+Do not start any new implementation phase without explicit user authorization.
+
+The Phase 1 sections below are the historical record of that completed phase; they
+are not a current restriction on the already-deployed telemetry plane.
 
 ### Phase 1 / S0: Foundations
 

@@ -1,0 +1,154 @@
+# Roadmap — parking milestones
+
+| | |
+|---|---|
+| Status | Draft for review |
+| Parent | [Parking README](README.md) |
+| Operating plan | [MASTER_PLAN](MASTER_PLAN.md) |
+| Rule | Finish one milestone end to end before starting the next |
+
+Existing DeviceHub slices stay `S0–S5`. Parking uses `M0–M10` to avoid the
+phase-number collision in the original plan.
+
+## 1. Milestones
+
+| ID | Milestone | Deliverable | Accepted when |
+|---|---|---|---|
+| **M0** | Telemetry plane | Existing DeviceHub | Done: live board → hub → Neon → dashboard |
+| **M1** | Domain and data | This doc set + migrations design | ERD, state machines, retention and RLS reviewed |
+| **M2** | Booking engine | Lot/zone/slot CRUD, holds, reservations | 50 concurrent bookings → one winner |
+| **M3** | Events and simulator | Slot transitions, debounce, 200-slot simulator | Synthetic fleet drives states without duplicate events |
+| **M4** | Incident engine | 10 deterministic rules, lifecycle, evidence | Known faults open one incident each, no duplicates |
+| **M5** | MCP read-only | IoT, parking, docs servers | Independent MCP client lists and calls every tool |
+| **M6** | Investigator | One LangGraph agent + RAG + report | Reference incident report cites event + doc chunk |
+| **M7** | Approval and actions | Action catalog, approval UI/API, audit | No action executes without a decision row |
+| **M8** | Durability | Queue, checkpoints, leases, resume | Worker kill → resume → one report |
+| **M9** | Observability and eval | OTel, Langfuse, metrics, 50 scenarios | SLOs measured; single vs multi-agent compared |
+| **M10** | Production readiness | Security, CI/CD, docs, demo | End-to-end demo + known limitations |
+
+## 2. Gates
+
+| Gate | Blocks | Evidence required |
+|---|---|---|
+| **G1 Data** | M2 | Migration review, RLS test, no duplicate tables — **RLS not implemented (M10); waived in writing for M2/M3** |
+| **G2 Concurrency** | M3 | Exclusion constraint test under load |
+| **G3 Determinism** | M5 | Rules fire without LLM; replay is stable |
+| **G4 Tool safety** | M6 | MCP tools are read-only; scoped token test |
+| **G5 Evidence** | M7 | Report cites IDs; no uncited claim |
+| **G6 Approval** | M8 | Execution blocked without approval |
+| **G7 Durability** | M9 | Crash/restart test passes |
+| **G8 Evaluation** | Multi-agent | 50 scenarios; measurable gain |
+
+## 3. Milestone detail
+
+### M1 — Domain and data
+
+- Accept product scope, domain model, data model, event contracts.
+- Write migrations `0003`–`0006` as design, not applied.
+- Add ADR-0016 (parking domain) and ADR-0017 (MCP read-only).
+- No code changes.
+
+### M2 — Booking engine
+
+- `parking.lot`, `zone`, `slot`, `slot_sensor`, `lot_sensor`.
+- Hold → confirm → cancel → expire.
+- Check-in / check-out.
+- Row locking, exclusion constraint, idempotency keys.
+- Availability API.
+
+### M3 — Events and simulator
+
+Status: [implemented, gates pass](M3_EVENTS_SIMULATOR.md).
+
+- Device → slot mapping and calibration.
+- Debounce and physical transitions.
+- 200-slot simulator with fault injection.
+- Slot event log and state compare-and-set.
+- No incidents yet.
+
+### M4 — Incident engine
+
+- Rules `PARK-001`–`PARK-010`.
+- Dedupe, severity, lifecycle, timeline.
+- Evidence capture and pinning.
+- Incident API and SSE.
+- Always-on hub required from here.
+
+### M5 — MCP read-only
+
+- Three servers with typed tools.
+- Per-run scoped tokens.
+- Timeouts, pagination, error codes.
+- Independent client test.
+- No write tools.
+
+### M6 — Investigator
+
+- Single LangGraph graph with budgets.
+- MCP tools + RAG over manuals and past incidents.
+- Structured report schema.
+- Degraded deterministic mode.
+- Evaluation seed set.
+
+### M7 — Approval and actions
+
+- `core.action_request` + `core.action_approval`.
+- Risk tiers and policy gate.
+- Operator approve/reject.
+- Execution, verification, audit.
+- No agent execution path.
+
+### M8 — Durability
+
+- arq job per investigation.
+- LangGraph Postgres checkpoints.
+- Leases, retries, cancellation.
+- Resume after approval.
+- Idempotent report write.
+
+### M9 — Observability and evaluation
+
+- OTel traces across Rust and Python.
+- Langfuse for LLM spans.
+- Metrics: ingest, rules, tools, tokens, latency.
+- 50-scenario dataset and metrics.
+- Chaos tests.
+
+### M10 — Production readiness
+
+- Device credentials and broker ACLs.
+- Tenant isolation tests.
+- Rate limits and secrets.
+- CI/CD and deployment docs.
+- Architecture, sequence and demo artifacts.
+
+## 4. Mapping from the original 11 phases
+
+| Original | New |
+|---|---|
+| Phase 1 | M1 |
+| Phase 2 | M2 |
+| Phase 3 | M3 |
+| Phase 4 | M4 |
+| Phase 5 | M5 |
+| Phase 6 | M6 |
+| Phase 7 | M8 gate (multi-agent optional) |
+| Phase 8 | M7 |
+| Phase 9 | M8 |
+| Phase 10 | M9 |
+| Phase 11 | M10 |
+
+## 5. Explicitly not in V1
+
+- Payments, billing, invoicing.
+- ANPR, RFID, cameras, barrier control.
+- Mobile apps, SSO, public signup.
+- Kubernetes, multi-region.
+- ClickHouse before a measured PostgreSQL limit.
+- Multi-agent before G8.
+- LLM writes to slot, reservation, threshold or approval state.
+
+## 6. Authorization
+
+This roadmap is documentation. No milestone is authorized for implementation
+until its scope and acceptance criteria are reviewed and approved.

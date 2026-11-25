@@ -4,7 +4,7 @@
 |---|---|
 | Status | Draft v0.1 |
 | Owner | Amit |
-| Related | [PROJECT_SCOPE](PROJECT_SCOPE.md) · [SERVICE_BOUNDARIES](SERVICE_BOUNDARIES.md) · [DATA_MODEL](DATA_MODEL.md) · [EVENT_CONTRACTS](EVENT_CONTRACTS.md) · [WORKFLOWS](WORKFLOWS.md) · [SECURITY](SECURITY.md) · [ADRs](adr/README.md) |
+| Related | [PROJECT_SCOPE](PROJECT_SCOPE.md) · [SERVICE_BOUNDARIES](SERVICE_BOUNDARIES.md) · [DATA_MODEL](DATA_MODEL.md) · [EVENT_CONTRACTS](EVENT_CONTRACTS.md) · [WORKFLOWS](WORKFLOWS.md) · [SECURITY](SECURITY.md) · [ADRs](adr/README.md) · [Parking domain](parking/README.md) |
 
 Hardware-specific items are **provisional** until the component inventory is complete. They are marked `[HW-TBD]`. Current inventory, unknowns, and required bench tests: [HARDWARE_INVENTORY](HARDWARE_INVENTORY.md).
 
@@ -21,6 +21,23 @@ DeviceHub AI is a device-management platform that:
 
 It is demonstrated with one **real Arduino robot** and a **simulated fleet** for load.
 
+### 1.1 Parking domain (V1)
+
+The same platform also delivers a first-class parking product: **Parking Operations
+& Intelligence Platform (POIP)**. Drivers reserve slots; sensors report physical
+occupancy; deterministic rules open incidents when the two disagree; one bounded
+agent investigates and proposes a safe action; an operator approves.
+
+V1 is deliberately narrow:
+
+- Three real bench slots (IR channels) plus up to 200 simulated slots.
+- No vehicle identification, ANPR, RFID, cameras or barrier control.
+- No payments, billing, mobile app or public signup.
+- Read-only MCP tools; all writes go through Rust and human approval.
+- Reuses `core.*`; adds `parking.*`; never duplicates devices or telemetry.
+
+Full scope: [parking/01-product-scope](parking/01-product-scope.md).
+
 ## 2. Goals and non-goals
 
 **Goals**
@@ -29,6 +46,9 @@ It is demonstrated with one **real Arduino robot** and a **simulated fleet** for
 - G3. Incidents are detected deterministically and investigated by a stateful, observable agent.
 - G4. Every consequential action is authorized, approved by a human, re-validated by the backend, audited, and executed at most once.
 - G5. Performance and agent quality are backed by reproducible measurements.
+- G6. A driver can reserve a slot without double booking, under concurrent load.
+- G7. Physical occupancy and reservation state are separate and reconciliation produces incidents.
+- G8. The parking investigator cites evidence and cannot change state without approval.
 
 **Non-goals** — see [PROJECT_SCOPE §4](PROJECT_SCOPE.md#4-exclusions-non-goals).
 
@@ -42,6 +62,14 @@ It is demonstrated with one **real Arduino robot** and a **simulated fleet** for
 | **Device** | Authenticate, publish telemetry, receive and acknowledge commands. |
 | **Agent** (service principal) | Read evidence and *request* actions within narrow scopes. |
 | **Developer/Reviewer** (secondary) | Run the system locally, read decisions, reproduce benchmarks. |
+
+Parking adds two personas; the existing Operator/Admin/Viewer roles are reused with
+parking scopes.
+
+| Persona | Needs |
+|---|---|
+| **Driver** | Find a slot, hold it, confirm, check in, check out. |
+| **Parking operator** | See lot state, reconcile occupancy, approve or reject actions. |
 
 ## 4. User stories
 
@@ -57,6 +85,10 @@ IDs are referenced by requirements and tests.
 - **US-8** As an admin, I can see who did what: commands, approvals, configuration changes.
 - **US-9** As a developer, I start the whole stack with one command and run a simulated fleet.
 - **US-10** As a reviewer, I reproduce a benchmark and an agent evaluation run from the repo.
+- **US-11** As a driver, I search available slots and hold one without risking a double booking.
+- **US-12** As a driver, I confirm, cancel, check in and check out, and see my history.
+- **US-13** As a parking operator, I see physical and logical slot state side by side and open incidents when they disagree.
+- **US-14** As a parking operator, I read a cited investigation report and approve or reject the proposed action.
 
 ## 5. Functional requirements
 
@@ -112,6 +144,23 @@ Priority: **P0** = first vertical slice / MVP, **P1** = MVP complete, **P2** = s
 | FR-29 | Config versions and audit events. | P1 | Filterable by device, actor, time. |
 | FR-30 | Historical charts and fleet analytics. | P1 | Large ranges are downsampled server-side. |
 
+### 5.6 Parking domain
+
+Parking requirements reuse FR-1–FR-30 where they apply. These are additive.
+
+| ID | Requirement | Pri | Acceptance |
+|---|---|---|---|
+| FR-31 | Lot → zone → slot hierarchy with real and virtual slots. | P1 | Slot code unique per zone; virtual slots labelled. |
+| FR-32 | Map one sensor channel to one slot; entrance sensor to a lot. | P1 | Raw channel `l`/`c`/`r` maps once; unmapped channel rejected. |
+| FR-33 | Hold → confirm → cancel → expire reservation lifecycle. | P1 | Expired hold cannot be confirmed. |
+| FR-34 | Prevent overlapping active reservations per slot. | P1 | 50 concurrent attempts produce one winner; DB constraint proven. |
+| FR-35 | Check-in, check-out and no-show with grace periods. | P1 | No-show only after the check-in window closes. |
+| FR-36 | Track physical and logical slot state separately. | P1 | Both states queryable; disagreement opens an incident. |
+| FR-37 | Deterministic parking incident rules and dedupe. | P1 | Rules `PARK-001`–`PARK-010`; one active incident per condition. |
+| FR-38 | Parking investigator with read-only MCP tools and citations. | P1 | Report cites slot event and doc chunk; no write tool exists. |
+| FR-39 | Consequential parking actions require human approval. | P1 | No execution without `core.action_approval`. |
+| FR-40 | Parking dashboard: lot, slot, reservation, incident, approval. | P1 | Live updates over SSE; no token in the browser. |
+
 ## 6. Non-functional requirements
 
 Targets marked *(initial)* are starting points; they are revised after the first recorded baseline. Every benchmark records hardware, dataset, event rate and conditions.
@@ -125,6 +174,9 @@ Targets marked *(initial)* are starting points; they are revised after the first
 | Security | Tenant isolation on every store; device credentials least-privilege; full audit of commands and approvals. See [SECURITY](SECURITY.md). |
 | Observability | Correlation IDs and traces across HTTP, MQTT, DB and agent steps; metrics for lag, queue depth, drops, command outcomes. |
 | Agent quality | ≥ 50 scenarios; measure diagnosis quality, tool selection, citation correctness, unsafe action attempts, latency, cost. Unsafe actions executed = 0. |
+| Booking concurrency | 50 concurrent attempts on one slot produce one confirmation; no lost updates. |
+| Occupancy latency *(initial)* | Telemetry → slot state p95 ≤ 2 s; state → incident p95 ≤ 5 s. |
+| Parking storage | Raw telemetry 48 h; slot events 365 d; incident evidence pinned beyond the sweep. |
 | Operability | Whole stack runs via Docker Compose; CI checks format, lint, tests, migrations and builds. |
 
 ## 7. Success metrics
