@@ -12,6 +12,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::parking::{self, Action, HoldOutcome, HoldRequest, TransitionOutcome};
+use crate::parking_events;
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +39,18 @@ pub async fn list_availability(
 
     match parking::availability(&state.db, query.lot_id, query.from, query.to).await {
         Ok(slots) => (StatusCode::OK, Json(slots)).into_response(),
+        Err(err) => internal_error(err),
+    }
+}
+
+/// Physical state of every slot in a lot (M3).
+pub async fn list_lot_states(
+    State(state): State<AppState>,
+    Path(lot_id): Path<Uuid>,
+) -> impl IntoResponse {
+    match parking_events::lot_states(&state.db, lot_id).await {
+        Ok(states) if states.is_empty() => not_found("lot_not_found"),
+        Ok(states) => (StatusCode::OK, Json(states)).into_response(),
         Err(err) => internal_error(err),
     }
 }

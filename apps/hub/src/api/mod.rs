@@ -27,6 +27,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/stats", get(routes::stats))
         .route("/v1/parking/lots", get(parking::list_lots))
         .route("/v1/parking/availability", get(parking::list_availability))
+        .route(
+            "/v1/parking/lots/{id}/states",
+            get(parking::list_lot_states),
+        )
         .route("/v1/parking/reservations", post(parking::hold))
         .route(
             "/v1/parking/reservations/{id}/{action}",

@@ -8,6 +8,8 @@
 pub mod api;
 pub mod db;
 pub mod parking;
+pub mod parking_events;
+pub mod simulator;
 pub mod state;
 pub mod telemetry;
 pub mod worker;
