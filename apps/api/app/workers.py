@@ -14,10 +14,13 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import logfire
+from arq import cron
 from arq.connections import RedisSettings
+from arq.worker import func
 
 import src.shared.models  # noqa: F401
 from app.settings import settings
+from src.devicehub.jobs import poll_waiting_approvals, reclaim_stale_runs, run_investigation
 from src.ingestion.pipeline import run_ingestion_job
 from src.observability.setup import flush_langfuse
 from src.research.checkpoint import close as close_checkpoint_pool
@@ -57,25 +60,21 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     """
     arq worker configuration.
-    Defines job functions, lifecycle hooks, Redis connection, and resource limits.
     """
 
-    # Job functions to register (arq expects callables)
-    # run_ingestion_job has signature: (ctx: dict[str, Any], *, document_id: str) -> None
-    functions: ClassVar = [run_ingestion_job]
+    functions: ClassVar = [
+        run_ingestion_job,
+        func(run_investigation, max_tries=1, timeout=120),
+    ]
+    cron_jobs: ClassVar = [
+        cron(reclaim_stale_runs, minute={0, 15, 30, 45}),
+        cron(poll_waiting_approvals, second={0, 30}),
+    ]
 
-    # Lifecycle hooks
     on_startup: ClassVar = startup
     on_shutdown: ClassVar = shutdown
-
-    # Redis connection for job queue
     redis_settings: ClassVar[RedisSettings] = RedisSettings.from_dsn(settings.REDIS_URL)
 
-    # Resource limits (tune based on actual load data)
-    max_jobs: int = 4  # max concurrent jobs per worker
-    job_timeout: int = 600  # 10min ceiling per ingestion job
-
-    # Retry policy — a transient provider failure no longer permanently fails
-    # the document. The job is attempted up to max_tries times (initial + 2
-    # retries) before the row lands in `failed`.
+    max_jobs: int = 4
+    job_timeout: int = 600
     max_tries: int = 3

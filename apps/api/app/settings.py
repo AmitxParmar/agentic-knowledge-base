@@ -238,6 +238,9 @@ class Settings(BaseSettings):
     HUB_API_TOKEN: str = Field(default="", description="Service bearer token for hub reads")
     MCP_TOKEN_SECRET: str = Field(default="", description="HS256 secret for per-run MCP tokens")
     MCP_TOOL_TIMEOUT_SECONDS: float = Field(default=5.0, description="Per tool-call deadline")
+    DEVICEHUB_DOCS_WORKSPACE_ID: str = Field(
+        default="", description="KB workspace containing parking manuals/postmortems for M6/M8"
+    )
 
     # ── Semantic Cache (ADR-007) ─────────────────────────────────────────
     # Caches completed research answers keyed by query embedding similarity.

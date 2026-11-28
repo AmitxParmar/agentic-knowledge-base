@@ -119,6 +119,7 @@ pub struct ActionRequest {
     pub expires_at: DateTime<Utc>,
     pub result: Option<Value>,
     pub claimed_at: Option<DateTime<Utc>>,
+    pub attempts: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -227,7 +228,7 @@ pub struct Actor<'a> {
 
 const ACTION_COLUMNS: &str = "id, tenant_id, incident_id, type, risk, target_type, target_id, \
      parameters, rationale, requested_by_kind, requested_by, status, idempotency_key, \
-     expires_at, result, claimed_at, created_at, updated_at";
+     expires_at, result, claimed_at, attempts, created_at, updated_at";
 
 // ── policy gate ──────────────────────────────────────────────────────────────
 
@@ -810,6 +811,39 @@ pub async fn cancel(
 
     tx.commit().await?;
     Ok(CancelOutcome::Cancelled(cancelled))
+}
+
+/// M8 T10: reclaim executing actions whose claim is stale. No scheduler in hub; call manually/cron.
+pub async fn reclaim_stale(
+    pool: &PgPool,
+    older_than: chrono::Duration,
+    actor: Actor<'_>,
+) -> Result<Vec<ActionRequest>, ActionError> {
+    let cutoff = Utc::now() - older_than;
+    let mut tx = pool.begin().await?;
+    let rows = sqlx::query_as::<_, ActionRequest>(&format!(
+        "update core.action_request
+         set status = 'approved', claimed_at = null, attempts = attempts + 1, updated_at = now()
+         where status = 'executing' and claimed_at < $1
+         returning {ACTION_COLUMNS}"
+    ))
+    .bind(cutoff)
+    .fetch_all(&mut *tx)
+    .await?;
+    for action in &rows {
+        audit(
+            &mut tx,
+            action.tenant_id,
+            actor,
+            "action.reclaimed",
+            Some(&action.target_type),
+            Some(action.target_id),
+            json!({ "action_id": action.id, "previous_status": "executing" }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(rows)
 }
 
 pub async fn get(pool: &PgPool, id: Uuid) -> Result<Option<ActionRequest>, sqlx::Error> {

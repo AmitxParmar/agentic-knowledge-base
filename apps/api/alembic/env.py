@@ -15,6 +15,7 @@ from logging.config import fileConfig
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import src.devicehub.models  # noqa: F401
 import src.research.models
 import src.shared.models  # noqa: F401
 from alembic import context

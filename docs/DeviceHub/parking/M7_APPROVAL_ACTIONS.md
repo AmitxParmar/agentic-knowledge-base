@@ -117,9 +117,10 @@ curl -X POST localhost:8080/v1/actions/<id>/decision -H "Authorization: Bearer o
   Wiring a real ticket or notification service is a new dependency → ADR first.
 - **`ADJUST_RESERVATION` only cancels.** Moving a booking needs the M2 overlap
   rules and is not offered.
-- **No background executor.** `decide` executes in-request (D3). A crash between
-  the claim and the commit leaves `executing`; nothing reclaims it until M8, so a
-  stale lease currently needs manual attention.
+- **No background executor.** `decide` still executes in-request (D3). M8 added
+  `0007_action_attempts.sql` and `actions::reclaim_stale(...)` (audited
+  `action.reclaimed`); the hub has no scheduler yet, so stale `executing` rows
+  are reclaimed by operator/cron SQL until a hub worker exists.
 - **Incident status is untouched** (D8): an incident with a pending action still
   reads `open`/`investigating`, and `incident_evidence.kind = 'action_outcome'`
   is not written yet.

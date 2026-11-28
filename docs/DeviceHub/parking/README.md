@@ -93,8 +93,8 @@ to avoid the phase-number collision.
 | M5 | Read-only MCP servers |
 | M6 | Single investigator + RAG |
 | M7 | Approval + controlled actions |
-| M8 | Durable workflows |
-| M9 | Observability, evaluation, chaos |
+| M8 | Durable workflows (implemented, manual gates pending) |
+| M9 | Observability and evaluation ([implemented, thin](M9_OBSERVABILITY_EVAL.md)) |
 | M10 | Production readiness and portfolio |
 
 ## 6. Non-negotiables

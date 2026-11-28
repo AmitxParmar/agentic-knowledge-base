@@ -15,6 +15,10 @@ PROMPT_VERSION = "parking-investigator@1"
 
 Risk = Literal["informational", "consequential"]
 
+#: Mirror of the Rust catalog's consequential tier. The hub rejects unknown
+#: types; this guard stops the model lowering a known consequential type.
+CONSEQUENTIAL_ACTION_TYPES = frozenset({"BLOCK_SLOT", "UNBLOCK_SLOT", "ADJUST_RESERVATION"})
+
 
 class CitationError(Exception):
     """Report rejected: it cannot be made valid without inventing evidence."""

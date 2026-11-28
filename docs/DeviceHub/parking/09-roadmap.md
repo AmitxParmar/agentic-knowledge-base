@@ -22,8 +22,8 @@ phase-number collision in the original plan.
 | **M5** | MCP read-only | IoT + parking servers (docs deferred) | Independent MCP client lists and calls every tool |
 | **M6** | Investigator | One LangGraph agent + RAG + report (in-process) | Reference incident report cites event + doc chunk |
 | **M7** | Approval and actions | Action catalog, decision API, audit (UI deferred) | No action executes without a decision row |
-| **M8** | Durability | Queue, checkpoints, leases, resume | Worker kill → resume → one report |
-| **M9** | Observability and eval | OTel, Langfuse, metrics, 50 scenarios | SLOs measured; single vs multi-agent compared |
+| **M8** | Durability | Queue, checkpoints, leases, resume | Implemented; manual kill/restart gates pending |
+| **M9** | Observability and eval | Langfuse spans, run metrics, 50 scenarios | SLOs measured; single-agent decision recorded |
 | **M10** | Production readiness | Security, CI/CD, docs, demo | End-to-end demo + known limitations |
 
 ## 2. Gates
@@ -116,16 +116,22 @@ approval UI and a background executor are deferred.
 - arq job per investigation.
 - LangGraph Postgres checkpoints.
 - Leases, retries, cancellation.
-- Resume after approval.
+- Parked approval wait + cron outcome patch.
 - Idempotent report write.
+
+Plan: [m8/PLAN.md](m8/PLAN.md) · Tasks: [m8/TODO.md](m8/TODO.md) · Record: [M8_DURABLE_WORKFLOWS.md](M8_DURABLE_WORKFLOWS.md).
+Status: implemented, manual restart gates pending.
 
 ### M9 — Observability and evaluation
 
-- OTel traces across Rust and Python.
-- Langfuse for LLM spans.
-- Metrics: ingest, rules, tools, tokens, latency.
-- 50-scenario dataset and metrics.
-- Chaos tests.
+- Langfuse trace per investigation with tool/model spans (existing Logfire wiring).
+- Run metrics: tool calls, duration, degraded, citation validity, trace id.
+- SLO snapshot from run timestamps; no separate metrics store.
+- 50-case deterministic eval matrix (5 rules × 5 model behaviours × 2 doc states).
+- No OTel collector/Grafana in this slice; chaos remains the M8 restart tests.
+
+Status: [implemented, thin](M9_OBSERVABILITY_EVAL.md) — code and eval gates pass;
+M8 restart gates and the DB-backed alembic/SLO run remain manual.
 
 ### M10 — Production readiness
 

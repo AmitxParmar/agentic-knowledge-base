@@ -350,3 +350,51 @@ async fn action_gates() {
     assert_eq!(audit_count(&pool, "action.cancelled").await, 1);
     assert_eq!(audit_count(&pool, "action.expired").await, 1);
 }
+
+#[tokio::test]
+async fn reclaim_stale_action() {
+    let Some(url) = std::env::var("TEST_DATABASE_URL").ok() else {
+        eprintln!("skipping: TEST_DATABASE_URL is not set");
+        return;
+    };
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await
+        .expect("connect");
+    reset(&pool).await;
+
+    let CreateOutcome::Created(action) = actions::create(&pool, AGENT, &request("BLOCK_SLOT", B01, "r1"))
+        .await
+        .expect("create")
+    else {
+        panic!("new");
+    };
+    // Force into stale executing.
+    sqlx::query(
+        "update core.action_request
+         set status = 'executing', claimed_at = now() - interval '20 minutes'
+         where id = $1",
+    )
+    .bind(action.id)
+    .execute(&pool)
+    .await
+    .expect("force executing");
+
+    let system = Actor { kind: "system", id: "test" };
+    let reclaimed = actions::reclaim_stale(&pool, Duration::minutes(15), system)
+        .await
+        .expect("reclaim");
+    assert_eq!(reclaimed.len(), 1);
+    assert_eq!(reclaimed[0].status, "approved");
+    assert!(reclaimed[0].claimed_at.is_none());
+
+    let audit: i64 = sqlx::query_scalar(
+        "select count(*) from core.audit_log where action = 'action.reclaimed' and tenant_id = $1",
+    )
+    .bind(TENANT)
+    .fetch_one(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(audit, 1);
+}

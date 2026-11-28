@@ -24,6 +24,7 @@ from starlette.responses import Response
 # ── ORM model registration ─────────────────────────────────────────────────
 import src.shared.models  # noqa: F401
 from app.settings import settings
+from src.devicehub.router import router as devicehub_router
 from src.ingestion.router import router as ingestion_router
 from src.observability.setup import configure as configure_observability
 from src.observability.setup import flush_langfuse
@@ -185,6 +186,7 @@ def create_app() -> FastAPI:
     app.include_router(research_router, prefix="/api/research", tags=["research"])
     app.include_router(voice_router, prefix="/api/research", tags=["voice"])
     app.include_router(conversations_router, prefix="/api/conversations", tags=["conversations"])
+    app.include_router(devicehub_router, prefix="/api/devicehub", tags=["devicehub"])
 
     # ── Health endpoints ──────────────────────────────────────────────────
 

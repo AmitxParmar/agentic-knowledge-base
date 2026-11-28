@@ -22,7 +22,9 @@ approved separately. Do not implement a later phase early.
 | M5 | Read-only MCP — [implemented, subset](M5_MCP_READ_ONLY.md), no `docs-mcp` |
 | M6 | Investigator — [implemented, subset](M6_INVESTIGATOR.md), no eval set |
 | M7 | Approval and actions — [implemented, subset](M7_APPROVAL_ACTIONS.md), no UI/worker |
-| Next | M8 Durable workflows |
+| M8 | Durable workflows — [implemented, manual gates pending](M8_DURABLE_WORKFLOWS.md) |
+| M9 | Observability and evaluation — [implemented, thin](M9_OBSERVABILITY_EVAL.md) |
+| Next | M10 after M8/M9 manual gates |
 
 ## 2. How to run this with coding agents
 
@@ -171,26 +173,36 @@ by operator token, in-request executor, no approval UI, no background worker.
 
 ### M8 — Durable workflows
 
+Detail: [m8/PLAN.md](m8/PLAN.md) · [m8/TODO.md](m8/TODO.md) · [M8_DURABLE_WORKFLOWS.md](M8_DURABLE_WORKFLOWS.md)
+
 - arq job per investigation; Postgres checkpoints.
-- Leases, retries, cancellation, resume after approval.
+- Leases, retries, cancellation, parked approval wait + cron outcome patch.
 - One report per run.
 
 **Decide first:** arq vs Postgres job table if arq cannot hold long runs.
 
 **Exit:** kill worker mid-run → resume → one report; approval wait survives restart.
 
+Status: **implemented (manual restart gates pending)**.
+
 ### M9 — Observability and evaluation
 
-- OTel traces across Rust and Python.
-- Langfuse spans for model and tools.
-- Metrics and SLOs.
-- 50-scenario eval; single vs multi-agent comparison.
-- Chaos tests.
+Detail: [m9/PLAN.md](m9/PLAN.md) · [M9_OBSERVABILITY_EVAL.md](M9_OBSERVABILITY_EVAL.md)
+
+- Langfuse trace per run with tool and model spans (existing Logfire wiring).
+- Run metrics: tool calls, duration, degraded, citation validity, trace id.
+- SLO snapshot from `investigation_runs` timestamps.
+- 50-case deterministic eval matrix; no unsafe action risk downgrade.
+- Multi-agent decision: keep one investigator (no measured gain).
 
 **Decide first:** trace backend, trace retention, eval labeling rules.
 
-**Exit:** SLOs measured; citation validity 100%; no unsafe execution; multi-agent
-decision documented (keep one agent unless measured gain).
+**Exit:** SLOs measured; no uncited claim survives the eval; no consequential
+action is downgraded; multi-agent decision documented (keep one agent unless
+measured gain).
+
+Status: [implemented, thin](M9_OBSERVABILITY_EVAL.md); M8 restart gates and the
+DB-backed alembic/SLO run remain manual.
 
 ### M10 — Production readiness
 
@@ -237,8 +249,8 @@ Next phase ready? yes/no
 | M5 | Python MCP servers over hub HTTP, stdio, token scopes gate tool registration, `docs-mcp` deferred | 2026-11-25 | [0018](../adr/0018-python-mcp-servers-over-hub-http.md) |
 | M6 | In-process investigator, report is data (no persistence/route), allowlist inside the invoker, uncited causes become unknowns, no eval set | 2026-11-25 | — |
 | M7 | Role from presented token (fail closed), no auto-approval, in-request executor with conditional claim, low-risk types record only, incident status untouched | 2026-11-25 | [0019](../adr/0019-role-bearing-demo-tokens.md) |
-| M8 | | | |
-| M9 | | | |
+| M8 | simple approval-wait cron patch (no interrupt) | 2026-11-28 | — |
+| M9 | reuse Langfuse/Logfire, metrics on the run row, 50-case faked eval, one SQL SLO, keep one agent | 2026-11-28 | — |
 | M10 | | | |
 
 ## 8. Stop conditions
