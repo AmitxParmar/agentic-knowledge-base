@@ -22,8 +22,8 @@ phase-number collision in the original plan.
 | **M5** | MCP read-only | IoT + parking servers (docs deferred) | Independent MCP client lists and calls every tool |
 | **M6** | Investigator | One LangGraph agent + RAG + report (in-process) | Reference incident report cites event + doc chunk |
 | **M7** | Approval and actions | Action catalog, decision API, audit (UI deferred) | No action executes without a decision row |
-| **M8** | Durability | Queue, checkpoints, leases, resume | Implemented; manual kill/restart gates pending |
-| **M9** | Observability and eval | Langfuse spans, run metrics, 50 scenarios | SLOs measured; single-agent decision recorded |
+| **M8** | Durability | Queue, checkpoints, leases, resume | Done: kill/restart and approval-restart gates passed |
+| **M9** | Observability and eval | Langfuse spans, run metrics, 50 scenarios | Done: live p95 29.537 s; 50 scenarios pass |
 | **M10** | Production readiness | Security, CI/CD, docs, demo | End-to-end demo + known limitations |
 
 ## 2. Gates
@@ -36,8 +36,8 @@ phase-number collision in the original plan.
 | **G4 Tool safety** | M6 | MCP tools are read-only; scoped token test |
 | **G5 Evidence** | M7 | Report cites IDs; no uncited claim |
 | **G6 Approval** | M8 | Execution blocked without approval |
-| **G7 Durability** | M9 | Crash/restart test passes |
-| **G8 Evaluation** | Multi-agent | 50 scenarios; measurable gain |
+| **G7 Durability** | M9 | **Pass** — crash/restart test passed on live stack (see M8 record) |
+| **G8 Evaluation** | Multi-agent | 50 scenarios pass; measurable gain still required before multi-agent |
 
 ## 3. Milestone detail
 
@@ -120,7 +120,8 @@ approval UI and a background executor are deferred.
 - Idempotent report write.
 
 Plan: [m8/PLAN.md](m8/PLAN.md) · Tasks: [m8/TODO.md](m8/TODO.md) · Record: [M8_DURABLE_WORKFLOWS.md](M8_DURABLE_WORKFLOWS.md).
-Status: implemented, manual restart gates pending.
+Status: [closed](M8_DURABLE_WORKFLOWS.md) — manual kill/restart and approval-restart
+gates passed on the live stack; four gate-found bugs fixed.
 
 ### M9 — Observability and evaluation
 
@@ -130,8 +131,9 @@ Status: implemented, manual restart gates pending.
 - 50-case deterministic eval matrix (5 rules × 5 model behaviours × 2 doc states).
 - No OTel collector/Grafana in this slice; chaos remains the M8 restart tests.
 
-Status: [implemented, thin](M9_OBSERVABILITY_EVAL.md) — code and eval gates pass;
-M8 restart gates and the DB-backed alembic/SLO run remain manual.
+Status: [closed](M9_OBSERVABILITY_EVAL.md) — code and eval gates pass; live
+Alembic head is `b5e8d2f4c9a1` and live p95 is 29.537 s (≤ 60 s). Multi-agent
+deferred pending measured gain.
 
 ### M10 — Production readiness
 

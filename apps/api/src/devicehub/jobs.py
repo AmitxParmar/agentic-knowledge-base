@@ -38,7 +38,9 @@ logger = logging.getLogger(__name__)
 
 
 def _job_id(run_id: uuid.UUID) -> str:
-    return f"investigation:{run_id}"
+    # Unique per enqueue: a killed worker leaves its old arq job id behind, and
+    # arq silently refuses to enqueue a second job with the same id.
+    return f"investigation:{run_id}:{uuid.uuid4()}"
 
 
 async def enqueue_investigation(run_id: uuid.UUID) -> None:
@@ -219,7 +221,7 @@ async def _execute(rid: uuid.UUID, owner: str) -> dict[str, Any]:
             await session.commit()
         return {"run_id": str(rid), "status": "failed"}
     finally:
-        await hub.close()
+        await hub.aclose()
 
     if await _is_cancelled(rid):
         return {"run_id": str(rid), "status": "cancelled"}
@@ -322,6 +324,21 @@ async def poll_waiting_approvals(ctx: dict[str, Any]) -> dict[str, Any]:
     return {"patched": patched}
 
 
+def _normalize_action_payload(data: dict[str, Any]) -> dict[str, Any]:
+    """Hub GET /v1/actions/{id} wraps the row in ``action`` + ``approvals``."""
+    raw_action = data.get("action")
+    action: dict[str, Any] = (
+        dict(raw_action) if isinstance(raw_action, dict) else dict(data)
+    )
+    raw_approvals = data.get("approvals")
+    approvals = raw_approvals if isinstance(raw_approvals, list) else []
+    if approvals:
+        first = approvals[0]
+        if isinstance(first, dict) and not action.get("decided_at"):
+            action["decided_at"] = first.get("at")
+    return action
+
+
 async def _fetch_action(action_id: uuid.UUID | None) -> dict[str, Any] | None:
     if action_id is None:
         return None
@@ -336,4 +353,4 @@ async def _fetch_action(action_id: uuid.UUID | None) -> dict[str, Any] | None:
         r = await client.get(f"/v1/actions/{action_id}")
         if r.status_code != 200:
             return None
-        return r.json()
+        return _normalize_action_payload(r.json())

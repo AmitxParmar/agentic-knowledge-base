@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | Implemented (code + unit/eval gates); M8 manual restart gates still pending |
-| Date | 2026-11-28 |
+| Status | Closed — code, eval gates and live DB gates passed |
+| Date | 2026-11-28; live DB gates 2026-11-29 |
 | Parent | [MASTER_PLAN](MASTER_PLAN.md) |
 | Plan | [m9/PLAN.md](m9/PLAN.md) |
 
@@ -45,13 +45,15 @@ catalog's consequential tier back to `consequential`.
 
 | Gate | Result |
 |---|---|
-| `uv run pytest tests/devicehub -q` | **80 passed** |
+| `uv run pytest tests/devicehub -q` | **82 passed** (was 80 before gate fixes) |
 | `uv run pytest tests/devicehub/test_eval.py -q` | 51 passed (50 cases + matrix check) |
 | `uv run pytest tests/observability -q` | 5 passed |
-| `uv run ruff check src/devicehub tests/devicehub src/observability` | pass |
+| `uv run pytest tests/research/test_checkpoint_serde.py -q` | 5 passed (added by M8 gate fix) |
+| `uv run ruff check src/devicehub tests/devicehub src/observability src/research/checkpoint.py` | pass |
 | `uv run ruff format --check ...` | pass |
-| `uv run alembic upgrade head` | **not run** (no database in this environment) |
-| SLO query against a live DB | **not run** (no database); SQL unit-tested |
+| `uv run alembic upgrade head` | **pass** — `d7e2f9a4b1c3 → e8b1c4d2f3a5 → b5e8d2f4c9a1` |
+| `uv run alembic heads` | `b5e8d2f4c9a1 (head)` |
+| SLO query against a live DB | **pass** — see below |
 
 ## SLO snapshot
 
@@ -59,11 +61,25 @@ catalog's consequential tier back to `consequential`.
 p95 investigation seconds (`finished_at - started_at`). Targets remain those in
 `08-durability-and-observability.md` §8.4.
 
-## Manual gates still open
+Live result after a clean warm run (`4966f54f-b63c-4691-86fc-9898d7077cad`):
 
-- M8: kill worker mid-run → restart → one report.
-- M8: parked `waiting_approval` survives restart; cron patches the outcome.
-- M9: run `alembic upgrade head` and `slo_summary()` against the real database.
+```text
+{'completed': 1, 'failed': 0, 'cancelled': 0, 'active': 0,
+ 'p95_investigation_seconds': 29.537}
+p95_le_60: True
+```
+
+The run's own metrics were `duration_seconds=15.001`, `tool_calls=2`,
+`citation_valid=true`, `degraded=false`. An earlier cold-connection run showed
+a 76.108 s wall duration with only 14.413 s of in-graph work; remote Neon cold
+startup is the dominant outlier, not the investigator.
+
+## Manual gates passed (2026-11-29)
+
+- M8 kill/restart and approval-restart gates: see
+  [M8_DURABLE_WORKFLOWS.md](M8_DURABLE_WORKFLOWS.md#manual-gates-passed-2026-11-29).
+- M9: `alembic upgrade head`, `alembic heads` and `slo_summary()` run against the
+  live Neon database; p95 ≤ 60 s on a clean warm run.
 
 ## Gaps / M10
 

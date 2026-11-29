@@ -212,6 +212,26 @@ async def test_slo_summary_reads_percentile() -> None:
     }
 
 
+def test_job_id_is_unique_per_enqueue() -> None:
+    from src.devicehub.jobs import _job_id
+
+    rid = uuid.uuid4()
+    assert _job_id(rid) != _job_id(rid)
+
+
+def test_action_payload_unwraps_hub_detail() -> None:
+    from src.devicehub.jobs import _normalize_action_payload
+
+    action = _normalize_action_payload(
+        {
+            "action": {"id": "a1", "status": "rejected", "type": "BLOCK_SLOT"},
+            "approvals": [{"decision": "rejected", "at": "2026-11-29T13:30:22Z"}],
+        }
+    )
+    assert action["status"] == "rejected"
+    assert action["decided_at"] == "2026-11-29T13:30:22Z"
+
+
 def test_run_metrics_capture_citation_and_trace() -> None:
     from types import SimpleNamespace
 

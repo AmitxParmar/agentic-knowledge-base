@@ -22,9 +22,9 @@ approved separately. Do not implement a later phase early.
 | M5 | Read-only MCP — [implemented, subset](M5_MCP_READ_ONLY.md), no `docs-mcp` |
 | M6 | Investigator — [implemented, subset](M6_INVESTIGATOR.md), no eval set |
 | M7 | Approval and actions — [implemented, subset](M7_APPROVAL_ACTIONS.md), no UI/worker |
-| M8 | Durable workflows — [implemented, manual gates pending](M8_DURABLE_WORKFLOWS.md) |
-| M9 | Observability and evaluation — [implemented, thin](M9_OBSERVABILITY_EVAL.md) |
-| Next | M10 after M8/M9 manual gates |
+| M8 | Durable workflows — [closed, manual gates passed](M8_DURABLE_WORKFLOWS.md) |
+| M9 | Observability and evaluation — [closed, live DB gates passed](M9_OBSERVABILITY_EVAL.md) |
+| Next | M10 — production readiness |
 
 ## 2. How to run this with coding agents
 
@@ -183,7 +183,8 @@ Detail: [m8/PLAN.md](m8/PLAN.md) · [m8/TODO.md](m8/TODO.md) · [M8_DURABLE_WORK
 
 **Exit:** kill worker mid-run → resume → one report; approval wait survives restart.
 
-Status: **implemented (manual restart gates pending)**.
+Status: **closed** — kill/restart and approval-restart gates passed on the live
+stack; four durability bugs found by those gates were fixed and unit-tested.
 
 ### M9 — Observability and evaluation
 
@@ -201,8 +202,9 @@ Detail: [m9/PLAN.md](m9/PLAN.md) · [M9_OBSERVABILITY_EVAL.md](M9_OBSERVABILITY_
 action is downgraded; multi-agent decision documented (keep one agent unless
 measured gain).
 
-Status: [implemented, thin](M9_OBSERVABILITY_EVAL.md); M8 restart gates and the
-DB-backed alembic/SLO run remain manual.
+Status: **closed** — [M9_OBSERVABILITY_EVAL.md](M9_OBSERVABILITY_EVAL.md);
+50-case eval passes, live Alembic heads are clean, and live p95 is 29.537 s
+(≤ 60 s) on a warm run. Multi-agent remains deferred pending measured gain.
 
 ### M10 — Production readiness
 
