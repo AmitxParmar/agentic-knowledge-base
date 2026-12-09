@@ -5,7 +5,7 @@ It is a new product line, not a feature toggle inside the bench-robot demo.
 
 | | |
 |---|---|
-| Status | Design (docs only) — no implementation authorized |
+| Status | Prototype in progress — P1/P2 implemented, P3 UI implemented, M10 hardening paused |
 | Parent | [DeviceHub AI](../README.md) |
 | Domain | Parking reservations, slot occupancy, incidents, agentic investigation |
 | Reuses | Rust hub, MQTT ingest, Neon Postgres, SSE, Next.js dashboard, Python KB/RAG |
@@ -77,6 +77,9 @@ flowchart LR
 | 09 | [Roadmap](09-roadmap.md) | Milestones M0–M10 and gates |
 | 10 | [Security and tenancy](10-security-and-tenancy.md) | Authn/authz, RLS, MQTT, prompt injection |
 | — | [Agentic AI implementation plan](AGENTIC_AI_IMPLEMENTATION_PLAN.md) | Complete backend plan |
+| P1 | [Reservation prototype core](P1_RESERVATION_PROTOTYPE.md) | Prototype-completion phase inserted before M10 hardening |
+| P2 | [Reservation event contract](P2_RESERVATION_EVENT_CONTRACT.md) | Outbox, domain events, claim/retry contract |
+| P3 | [User prototype](P3_USER_PROTOTYPE.md) | Availability, booking, reservation status, operator incidents/approvals |
 
 ## 5. Milestones
 
@@ -95,7 +98,10 @@ to avoid the phase-number collision.
 | M7 | Approval + controlled actions |
 | M8 | Durable workflows (implemented, manual gates pending) |
 | M9 | Observability and evaluation ([implemented, thin](M9_OBSERVABILITY_EVAL.md)) |
-| M10 | Production readiness and portfolio |
+| M10 | Production readiness and portfolio (hardening paused behind P1–P4) |
+| P1 | Reservation prototype core (implemented) |
+| P2 | Reservation event contract (implemented) |
+| P3 | User prototype (UI implemented; dispatcher/SSE follow-up pending) |
 
 ## 6. Non-negotiables
 

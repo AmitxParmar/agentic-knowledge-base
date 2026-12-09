@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Planning index; docs only |
+| Status | Planning index; M0–M9 implemented, prototype track P1–P3 in progress |
 | Parent | [Parking README](README.md) |
 | Detail | [09-roadmap](09-roadmap.md) |
 | Rule | One phase = one branch = one coding agent |
@@ -24,7 +24,10 @@ approved separately. Do not implement a later phase early.
 | M7 | Approval and actions — [implemented, subset](M7_APPROVAL_ACTIONS.md), no UI/worker |
 | M8 | Durable workflows — [closed, manual gates passed](M8_DURABLE_WORKFLOWS.md) |
 | M9 | Observability and evaluation — [closed, live DB gates passed](M9_OBSERVABILITY_EVAL.md) |
-| Next | M10 — production readiness |
+| Next | M10 — [production readiness started](M10_PRODUCTION_READINESS.md); thin local-Docker slice |
+| P1 | Reservation prototype core — [implemented, gates pass](P1_RESERVATION_PROTOTYPE.md); M10 hardening paused for prototype completion |
+| P2 | Reservation event contract — [implemented, gates pass](P2_RESERVATION_EVENT_CONTRACT.md) |
+| P3 | User prototype — [UI implemented, build gates pass](P3_USER_PROTOTYPE.md); dispatcher/domain SSE follow-up pending |
 
 ## 2. How to run this with coding agents
 
@@ -73,6 +76,9 @@ Keep one **schema owner** at a time.
 | **M8** | Durable workflows | Kill worker → resume → one report |
 | **M9** | Observability + eval | SLOs measured; 50 scenarios pass |
 | **M10** | Production readiness | End-to-end demo + known limits |
+| **P1** | Reservation prototype core | Read back, logical projection and atomic reservation event pass |
+| **P2** | Reservation event contract | Atomic outbox events and claim/retry contract pass |
+| **P3** | User prototype | Availability, booking, status and operator UI compile/build; dispatcher/domain SSE follow-up remains |
 
 ## 4. Phase details
 
@@ -208,12 +214,18 @@ Status: **closed** — [M9_OBSERVABILITY_EVAL.md](M9_OBSERVABILITY_EVAL.md);
 
 ### M10 — Production readiness
 
+Detail: [M10_PRODUCTION_READINESS](M10_PRODUCTION_READINESS.md).
+
 - Per-device MQTT credentials and ACLs.
 - RLS and cross-tenant tests.
 - Rate limits, secrets, CI/CD.
 - Architecture, sequence diagrams, demo, limitations.
 
 **Decide first:** always-on host, tenant model, backup/restore.
+
+M10 choices (2026-11-29): no new cloud host; local Docker Compose backend;
+single seeded tenant; local Postgres volume + `pg_dump`/`pg_restore`, Neon PITR
+for existing cloud. Full production hardening remains deferred; see M10 record.
 
 **Exit:** end-to-end demo; security checklist passes; known limits documented.
 
@@ -254,6 +266,9 @@ Next phase ready? yes/no
 | M8 | simple approval-wait cron patch (no interrupt) | 2026-11-28 | — |
 | M9 | reuse Langfuse/Logfire, metrics on the run row, 50-case faked eval, one SQL SLO, keep one agent | 2026-11-28 | — |
 | M10 | | | |
+| P1 | Reservation reads, optional vehicle, past-start guard, coarse logical projection, atomic local reservation events; `ADJUST_RESERVATION` cancellation-only | 2026-12-02 | — |
+| P2 | One `core.outbox`; atomic reservation/action events; claim/lease/retry contract; dispatcher/SSE wiring deferred to P3 | 2026-12-02 | — |
+| P3 | Separate `features/parking` UI; same-origin proxies; server-only operator token; polling now, dispatcher/domain SSE follow-up | 2026-12-09 | — |
 
 ## 8. Stop conditions
 
@@ -264,3 +279,21 @@ Stop and ask when:
 - A phase would touch the Knowledge Base.
 - A gate cannot be measured.
 - Two phases would edit the same schema at once.
+
+## 9. Prototype completion track (inserted before M10 hardening)
+
+M10 production hardening is paused so the prototype can become usable end to
+end. This track is additive to M0–M10; it does not delete or rewrite any phase
+record.
+
+| Phase | Goal | Detail |
+|---|---|---|
+| **P1** | Reservation prototype core: read APIs, stable schema, vehicle field, past-time guard, logical slot projection, atomic reservation events | [P1_RESERVATION_PROTOTYPE](P1_RESERVATION_PROTOTYPE.md) |
+| **P2** | Reservation event contract: `core.outbox`, `parking.reservation.*`, `parking.action.*`, claim/lease/retry, dispatch/SSE decision | [P2_RESERVATION_EVENT_CONTRACT](P2_RESERVATION_EVENT_CONTRACT.md) |
+| **P3** | User prototype: parking availability page, hold/confirm/cancel, reservation status, operator incident/approval view — [P3_USER_PROTOTYPE](P3_USER_PROTOTYPE.md) | UI implemented; dispatcher/domain SSE follow-up pending |
+| **P4** | System design closure: final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams | P3 flows proven |
+| **P5** | Resume M10 production hardening: RLS, production MQTT, rate limits, secrets, CI/CD, backup verification | P4 accepted |
+
+P1 and P2 share the existing working tree. They preserve the M2 API shape
+additively: existing `POST /v1/parking/reservations` and transition routes keep
+working, and existing M2–M10 documents are not modified destructively.

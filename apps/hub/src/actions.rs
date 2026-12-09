@@ -14,6 +14,9 @@ use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::outbox;
+use crate::parking;
+
 /// 07 §7: 15 minutes by default, an hour at most.
 pub const DEFAULT_TTL_SECONDS: i64 = 900;
 pub const MAX_TTL_SECONDS: i64 = 3600;
@@ -312,6 +315,30 @@ async fn audit(
     .map(|_| ())
 }
 
+async fn emit_action(
+    tx: &mut Transaction<'_, Postgres>,
+    action: &ActionRequest,
+    event_type: &str,
+    payload: Value,
+) -> Result<(), sqlx::Error> {
+    outbox::append(
+        tx,
+        outbox::NewEvent {
+            event_type,
+            tenant_id: action.tenant_id,
+            producer: "hub-actions",
+            occurred_at: Utc::now(),
+            correlation_id: Some(action.id),
+            causation_id: None,
+            subject_type: "action",
+            subject_id: action.id,
+            payload,
+        },
+    )
+    .await
+    .map(|_| ())
+}
+
 async fn load(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
@@ -416,6 +443,21 @@ pub async fn create(
     )
     .await?;
 
+    emit_action(
+        &mut tx,
+        &action,
+        "parking.action.requested",
+        json!({
+            "action_id": action.id,
+            "type": action.action_type,
+            "risk": action.risk,
+            "target_type": action.target_type,
+            "target_id": action.target_id,
+            "incident_id": action.incident_id,
+        }),
+    )
+    .await?;
+
     tx.commit().await?;
     Ok(CreateOutcome::Created(action))
 }
@@ -474,6 +516,17 @@ pub async fn decide(
             json!({ "action_id": action.id }),
         )
         .await?;
+        emit_action(
+            &mut tx,
+            &expired,
+            "parking.action.decided",
+            json!({
+                "action_id": expired.id,
+                "decision": "expired",
+                "status": expired.status,
+            }),
+        )
+        .await?;
         tx.commit().await?;
         return Ok(DecideOutcome::Expired(expired));
     }
@@ -525,6 +578,20 @@ pub async fn decide(
     )
     .await?;
 
+    emit_action(
+        &mut tx,
+        &action,
+        "parking.action.decided",
+        json!({
+            "action_id": action.id,
+            "decision": if approve { "approved" } else { "rejected" },
+            "status": action.status,
+            "role": principal_role,
+            "note": note,
+        }),
+    )
+    .await?;
+
     tx.commit().await?;
 
     if !approve {
@@ -564,11 +631,13 @@ async fn apply(
         .map_err(|_| "apply_failed")?
         .rows_affected();
         // Zero rows means the slot moved on since the request was decided.
-        return if rows == 1 {
-            Ok(json!({ "lifecycle": to }))
-        } else {
-            Err("target_state_changed")
-        };
+        if rows != 1 {
+            return Err("target_state_changed");
+        }
+        parking::refresh_slot_logical_in_tx(tx, action.target_id)
+            .await
+            .map_err(|_| "apply_failed")?;
+        return Ok(json!({ "lifecycle": to }));
     }
 
     if action.action_type == "ADJUST_RESERVATION" {
@@ -577,21 +646,18 @@ async fn apply(
             .get("status")
             .and_then(Value::as_str)
             .unwrap_or("CANCELLED");
-        let rows = sqlx::query(
-            "update parking.reservation set status = $3
-             where id = $1 and tenant_id = $2 and status in ('HELD', 'CONFIRMED', 'CHECKED_IN')",
-        )
-        .bind(action.target_id)
-        .bind(action.tenant_id)
-        .bind(wanted)
-        .execute(&mut **tx)
-        .await
-        .map_err(|_| "apply_failed")?
-        .rows_affected();
-        return if rows == 1 {
-            Ok(json!({ "status": wanted }))
-        } else {
-            Err("target_state_changed")
+        // P1 keeps the implemented adjustment to cancellation, so every
+        // reservation write goes through the same state-machine/projection
+        // path. Moving a booking needs its own contract.
+        if wanted != "CANCELLED" {
+            return Err("unsupported_adjustment");
+        }
+        let cancelled = parking::cancel_in_tx(tx, action.tenant_id, action.target_id)
+            .await
+            .map_err(|_| "apply_failed")?;
+        return match cancelled {
+            Some(_) => Ok(json!({ "status": "CANCELLED" })),
+            None => Err("target_state_changed"),
         };
     }
 
@@ -669,6 +735,17 @@ pub async fn execute(pool: &PgPool, id: Uuid) -> Result<ExecuteOutcome, ActionEr
     if action.expires_at <= Utc::now() {
         let expired = finish(&mut tx, &action, "expired", None).await?;
         audit_expiry(&mut tx, &action, system).await?;
+        emit_action(
+            &mut tx,
+            &expired,
+            "parking.action.expired",
+            json!({
+                "action_id": expired.id,
+                "status": expired.status,
+                "reason": "expired_before_execution",
+            }),
+        )
+        .await?;
         tx.commit().await?;
         return Ok(ExecuteOutcome::Expired(expired));
     }
@@ -684,6 +761,17 @@ pub async fn execute(pool: &PgPool, id: Uuid) -> Result<ExecuteOutcome, ActionEr
             )
             .await?;
             audit_failure(&mut tx, &action, system, reason).await?;
+            emit_action(
+                &mut tx,
+                &failed,
+                "parking.action.failed",
+                json!({
+                    "action_id": failed.id,
+                    "status": failed.status,
+                    "reason": reason,
+                }),
+            )
+            .await?;
             tx.commit().await?;
             return Ok(ExecuteOutcome::Failed(failed));
         }
@@ -698,6 +786,17 @@ pub async fn execute(pool: &PgPool, id: Uuid) -> Result<ExecuteOutcome, ActionEr
         )
         .await?;
         audit_failure(&mut tx, &action, system, "verification_failed").await?;
+        emit_action(
+            &mut tx,
+            &failed,
+            "parking.action.failed",
+            json!({
+                "action_id": failed.id,
+                "status": failed.status,
+                "reason": "verification_failed",
+            }),
+        )
+        .await?;
         tx.commit().await?;
         return Ok(ExecuteOutcome::Failed(failed));
     }
@@ -711,6 +810,17 @@ pub async fn execute(pool: &PgPool, id: Uuid) -> Result<ExecuteOutcome, ActionEr
         Some(&action.target_type),
         Some(action.target_id),
         json!({ "action_id": action.id, "result": done.result }),
+    )
+    .await?;
+    emit_action(
+        &mut tx,
+        &done,
+        "parking.action.completed",
+        json!({
+            "action_id": done.id,
+            "status": done.status,
+            "result": done.result,
+        }),
     )
     .await?;
     tx.commit().await?;
@@ -808,6 +918,16 @@ pub async fn cancel(
         json!({ "action_id": action.id }),
     )
     .await?;
+    emit_action(
+        &mut tx,
+        &cancelled,
+        "parking.action.cancelled",
+        json!({
+            "action_id": cancelled.id,
+            "status": cancelled.status,
+        }),
+    )
+    .await?;
 
     tx.commit().await?;
     Ok(CancelOutcome::Cancelled(cancelled))
@@ -839,6 +959,17 @@ pub async fn reclaim_stale(
             Some(&action.target_type),
             Some(action.target_id),
             json!({ "action_id": action.id, "previous_status": "executing" }),
+        )
+        .await?;
+        emit_action(
+            &mut tx,
+            action,
+            "parking.action.reclaimed",
+            json!({
+                "action_id": action.id,
+                "status": action.status,
+                "previous_status": "executing",
+            }),
         )
         .await?;
     }

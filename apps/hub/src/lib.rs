@@ -9,6 +9,7 @@ pub mod actions;
 pub mod api;
 pub mod db;
 pub mod incidents;
+pub mod outbox;
 pub mod parking;
 pub mod parking_events;
 pub mod simulator;

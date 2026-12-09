@@ -45,6 +45,10 @@ Rules:
 - Internal outbox events carry `tenant_id` for routing. It is set server-side and
   must never be accepted from a client, topic or model output.
 
+P2 writes the reservation and action events below to `core.outbox` in the same
+transaction as the state change. The dispatcher and browser SSE mapping are
+deferred to P3. See [P2](P2_RESERVATION_EVENT_CONTRACT.md).
+
 ## 3. Event catalog
 
 | Event | Producer | Payload |
@@ -63,6 +67,11 @@ Rules:
 | `parking.incident.updated` | incident | `status`, `resolution` |
 | `parking.action.requested` | actions | `action_id`, `type`, `risk` |
 | `parking.action.decided` | actions | `action_id`, `decision` |
+| `parking.action.completed` | actions | `action_id`, `status`, `result` |
+| `parking.action.failed` | actions | `action_id`, `status`, `reason` |
+| `parking.action.cancelled` | actions | `action_id`, `status` |
+| `parking.action.expired` | actions | `action_id`, `status`, `reason` |
+| `parking.action.reclaimed` | actions | `action_id`, `status`, `previous_status` |
 
 ## 4. Detection pipeline
 

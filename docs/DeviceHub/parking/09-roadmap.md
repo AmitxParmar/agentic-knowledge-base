@@ -24,7 +24,10 @@ phase-number collision in the original plan.
 | **M7** | Approval and actions | Action catalog, decision API, audit (UI deferred) | No action executes without a decision row |
 | **M8** | Durability | Queue, checkpoints, leases, resume | Done: kill/restart and approval-restart gates passed |
 | **M9** | Observability and eval | Langfuse spans, run metrics, 50 scenarios | Done: live p95 29.537 s; 50 scenarios pass |
-| **M10** | Production readiness | Security, CI/CD, docs, demo | End-to-end demo + known limitations |
+| **M10** | Production readiness | Security, CI/CD, docs, demo | **Started** — local-Docker slice; see M10 record; hardening paused behind P1–P4 |
+| **P1** | Reservation prototype core | Read APIs, logical slot projection, atomic reservation event | Implemented — gates pass; see [P1 record](P1_RESERVATION_PROTOTYPE.md) |
+| **P2** | Reservation event contract | `core.outbox`, reservation/action events, claim/retry | Implemented — gates pass; see [P2 record](P2_RESERVATION_EVENT_CONTRACT.md) |
+| **P3** | User prototype | Availability, booking, reservation status, operator incidents/approvals | UI implemented — typecheck/lint/build pass; see [P3 record](P3_USER_PROTOTYPE.md); dispatcher/domain SSE pending |
 
 ## 2. Gates
 
@@ -143,6 +146,9 @@ deferred pending measured gain.
 - CI/CD and deployment docs.
 - Architecture, sequence and demo artifacts.
 
+**Decide first:** always-on host, tenant model, backup/restore. Choices and thin
+local-Docker slice: [M10_PRODUCTION_READINESS](M10_PRODUCTION_READINESS.md).
+
 ## 4. Mapping from the original 11 phases
 
 | Original | New |
@@ -173,3 +179,22 @@ deferred pending measured gain.
 
 This roadmap is documentation. No milestone is authorized for implementation
 until its scope and acceptance criteria are reviewed and approved.
+
+## 7. Prototype completion track (P1–P5)
+
+The M10 hardening checklist remains valid, but it is paused while the prototype
+is completed. These phases are inserted before resuming M10 and do not replace
+M0–M10.
+
+| Phase | Outcome |
+|---|---|
+| **P1** | Reservation prototype core: read APIs, stable response shape, optional vehicle, past-time guard, logical slot projection, atomic reservation/slot events |
+| **P2** | Reservation event contract: `core.outbox`, `parking.reservation.*`, action outcome events, claim/retry; [dispatcher/SSE wiring](P2_RESERVATION_EVENT_CONTRACT.md) deferred to P3 |
+| **P3** | User prototype: parking availability page, booking flow, reservation status, basic operator incident/approval view ([record](P3_USER_PROTOTYPE.md)) |
+| **P4** | System design closure: final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams |
+| **P5** | Resume M10 production hardening |
+
+P1 and P2 are implemented. P3 UI is implemented and verified by typecheck,
+lint and production build; the outbox dispatcher/domain SSE follow-up remains
+inside P3. P4–P5 start only after P3 is reviewed. M10 hardening stays paused
+until P5.

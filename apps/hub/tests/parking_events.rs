@@ -7,6 +7,7 @@
 use std::time::Duration as StdDuration;
 
 use chrono::{Duration, Utc};
+use devicehub_hub::parking::{self, HoldOutcome, HoldRequest};
 use devicehub_hub::parking_events::{self, Ingestor, Observation, Outcome};
 use devicehub_hub::simulator;
 use sqlx::postgres::{PgPool, PgPoolOptions};
@@ -138,6 +139,58 @@ async fn unknown_channel_is_reported(pool: &PgPool, ingestor: &Ingestor) {
     );
 }
 
+async fn reservation_event_does_not_block_sensor_frame(pool: &PgPool, ingestor: &Ingestor) {
+    let slot_id: Uuid = sqlx::query_scalar(
+        "select slot_id from parking.slot_sensor
+         where device_id = $1 and channel = 'l'",
+    )
+    .bind(BENCH_DEVICE)
+    .fetch_one(pool)
+    .await
+    .expect("bench slot");
+
+    let starts_at = Utc::now() + Duration::hours(1);
+    assert!(matches!(
+        parking::hold(
+            pool,
+            &HoldRequest {
+                slot_id,
+                starts_at,
+                ends_at: starts_at + Duration::hours(1),
+                idempotency_key: "sensor-after-reservation".to_string(),
+                user_id: None,
+                vehicle_plate: None,
+            },
+        )
+        .await
+        .expect("hold"),
+        HoldOutcome::Created(_)
+    ));
+
+    let last_physical: chrono::DateTime<Utc> = sqlx::query_scalar(
+        "select occurred_at from parking.slot_event
+         where slot_id = $1 and source in ('sensor', 'simulator')
+         order by occurred_at desc limit 1",
+    )
+    .bind(slot_id)
+    .fetch_one(pool)
+    .await
+    .expect("last physical event");
+
+    // Between the last physical event and the reservation event. If the stale
+    // check counted reservation events, this frame would be rejected.
+    let mut next = frame("l", false, 6);
+    next.occurred_at = last_physical + Duration::milliseconds(1);
+    let outcome = ingestor
+        .ingest(pool, &next)
+        .await
+        .expect("after reservation");
+    assert!(
+        !matches!(outcome, Outcome::Stale),
+        "reservation event made a physical frame look stale: {outcome:?}"
+    );
+}
+
 async fn states_listing_covers_the_lot(pool: &PgPool) {
     let lot = devicehub_hub::parking::lots(pool)
         .await
@@ -238,6 +291,7 @@ async fn occupancy_and_simulator_gates() {
     duplicate_frame_is_free(&pool, &ingestor).await;
     late_frame_never_rewinds(&pool, &ingestor).await;
     unknown_channel_is_reported(&pool, &ingestor).await;
+    reservation_event_does_not_block_sensor_frame(&pool, &ingestor).await;
     states_listing_covers_the_lot(&pool).await;
     simulator_exercises_faults(&pool).await;
 }

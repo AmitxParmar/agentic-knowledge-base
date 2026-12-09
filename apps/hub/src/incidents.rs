@@ -268,7 +268,8 @@ pub async fn on_transition(
     // Flapping: too many transitions on this slot inside the window.
     let transitions: i64 = sqlx::query_scalar(
         "select count(*) from parking.slot_event
-         where slot_id = $1 and occurred_at > now() - make_interval(secs => $2)",
+         where slot_id = $1 and source in ('sensor', 'simulator')
+           and occurred_at > now() - make_interval(secs => $2)",
     )
     .bind(slot_id)
     .bind(SENSOR_FLAPPING_WINDOW_SECONDS as i32)
@@ -364,6 +365,7 @@ pub async fn sweep(db: &PgPool) -> Result<(u64, u64), sqlx::Error> {
              from parking.slot_event ev
              join parking.slot_sensor ss on ss.slot_id = ev.slot_id
              where ss.device_id = d.id
+               and ev.source in ('sensor', 'simulator')
          ) e on true
          where coalesce(greatest(s.last_event_ts, e.last_event_at), to_timestamp(0))
                < now() - make_interval(mins => $1)",
@@ -414,6 +416,7 @@ pub async fn sweep(db: &PgPool) -> Result<(u64, u64), sqlx::Error> {
          where i.rule_id = 'PARK-006' and i.status in {ACTIVE}
            and (select count(*) from parking.slot_event e
                 where e.slot_id = i.subject_id
+                  and e.source in ('sensor', 'simulator')
                   and e.occurred_at > now() - make_interval(secs => $1)) < $2
          returning i.id, i.tenant_id"
     ))

@@ -275,9 +275,13 @@ A `viewer` stays read-only. A `driver` can book but cannot approve or manage lot
 
 ### 4.5 Outbox
 
-Reuse `core.outbox`. Parking domain events use topics such as
+Reuse `core.outbox`. Parking domain events use `event_type` values such as
 `parking.slot.occupied`, `parking.reservation.confirmed`, `parking.incident.opened`.
 No second outbox table.
+
+P2 implements the table and the atomic append/claim/retry contract in
+[P2](P2_RESERVATION_EVENT_CONTRACT.md). The dispatcher and browser stream are
+P3 work; the table's `next_attempt_at` is the dispatcher lease.
 
 ## 5. Retention
 

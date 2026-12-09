@@ -155,7 +155,8 @@ impl Ingestor {
         // A frame never rewinds a newer physical state; it stays evidence only.
         let last_event_at: Option<DateTime<Utc>> = sqlx::query_scalar(
             "select occurred_at from parking.slot_event
-             where slot_id = $1 order by occurred_at desc limit 1",
+             where slot_id = $1 and source in ('sensor', 'simulator')
+             order by occurred_at desc limit 1",
         )
         .bind(slot_id)
         .fetch_optional(&mut *tx)

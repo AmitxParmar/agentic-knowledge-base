@@ -128,3 +128,11 @@ Decisions needed:
 | Booking UI on `/devicehub` | M3 or M4 |
 | Driver/operator roles and RLS | M10 |
 | Slot events and incident rules | M4 |
+
+## 5. P1 extension
+
+The reservation prototype core added after M2 is recorded separately in
+[P1_RESERVATION_PROTOTYPE](P1_RESERVATION_PROTOTYPE.md). It adds read APIs,
+`vehicle_plate`, past-start rejection, `slot_state.logical` projection and an
+atomic local reservation event. It does not change M2's concurrency guarantee or
+remove any M2 endpoint. Full web booking remains P3.

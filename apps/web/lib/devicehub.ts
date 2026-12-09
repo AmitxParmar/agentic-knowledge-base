@@ -27,6 +27,9 @@ function clean(value: string | undefined): string | undefined {
 
 const HUB_API_URL = clean(process.env.HUB_API_URL) ?? "http://localhost:8080";
 const HUB_API_TOKEN = clean(process.env.HUB_API_TOKEN);
+const HUB_OPERATOR_TOKEN = clean(process.env.HUB_OPERATOR_TOKEN);
+
+export type HubRole = "agent" | "operator";
 
 export type HubFailure =
   | "unconfigured"
@@ -46,6 +49,8 @@ export class HubError extends Error {
 }
 
 interface HubRequestInit {
+  method?: string;
+  body?: string;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   /** `0` disables the timeout — required for the SSE stream. */
@@ -55,11 +60,15 @@ interface HubRequestInit {
 export async function hubFetch(
   path: string,
   init: HubRequestInit = {},
+  role: HubRole = "agent",
 ): Promise<Response> {
-  if (!HUB_API_TOKEN) {
+  const token = role === "operator" ? HUB_OPERATOR_TOKEN : HUB_API_TOKEN;
+  if (!token) {
     throw new HubError(
       "unconfigured",
-      "HUB_API_TOKEN is not set; the dashboard cannot reach the hub",
+      role === "operator"
+        ? "HUB_OPERATOR_TOKEN is not set; the operator view cannot approve actions"
+        : "HUB_API_TOKEN is not set; the dashboard cannot reach the hub",
     );
   }
 
@@ -72,8 +81,10 @@ export async function hubFetch(
 
   try {
     return await fetch(`${HUB_API_URL}${path}`, {
+      method: init.method ?? "GET",
+      body: init.body,
       headers: {
-        authorization: `Bearer ${HUB_API_TOKEN}`,
+        authorization: `Bearer ${token}`,
         ...(init.headers ?? {}),
       },
       signal: controller.signal,
@@ -96,15 +107,34 @@ export async function hubFetch(
   }
 }
 
+export interface ProxyJsonOptions {
+  method?: string;
+  body?: string;
+  /** Operator routes use the separate approver token; never expose it. */
+  role?: HubRole;
+}
+
 /**
  * Pass a hub JSON response through unchanged. Status and body are the hub's;
  * only transport failures (cold start, misconfiguration) are rewritten.
  */
-export async function proxyJson(path: string): Promise<Response> {
+export async function proxyJson(
+  path: string,
+  options: ProxyJsonOptions = {},
+): Promise<Response> {
   try {
-    const upstream = await hubFetch(path, {
-      headers: { accept: "application/json" },
-    });
+    const upstream = await hubFetch(
+      path,
+      {
+        method: options.method,
+        body: options.body,
+        headers: {
+          accept: "application/json",
+          ...(options.body ? { "content-type": "application/json" } : {}),
+        },
+      },
+      options.role,
+    );
     const body = await upstream.text();
     return new Response(body, {
       status: upstream.status,

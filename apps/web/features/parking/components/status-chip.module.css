@@ -1,0 +1,44 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.neutral {
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted));
+}
+
+.positive {
+  color: hsl(var(--success));
+  background: hsl(var(--success) / 0.12);
+}
+
+.warning {
+  color: hsl(var(--warning));
+  background: hsl(var(--warning) / 0.12);
+}
+
+.danger {
+  color: hsl(var(--destructive));
+  background: hsl(var(--destructive) / 0.12);
+}
+
+.active {
+  color: var(--accent-ink);
+  background: var(--accent-tint);
+}

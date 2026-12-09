@@ -76,6 +76,14 @@ async fn audit_count(pool: &PgPool, action_label: &str) -> i64 {
         .expect("audit count")
 }
 
+async fn outbox_count(pool: &PgPool, event_type: &str) -> i64 {
+    sqlx::query_scalar("select count(*) from core.outbox where event_type = $1")
+        .bind(event_type)
+        .fetch_one(pool)
+        .await
+        .expect("outbox count")
+}
+
 #[tokio::test]
 async fn action_gates() {
     let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
@@ -111,6 +119,12 @@ async fn action_gates() {
     assert_eq!(actions::approvals(&pool, action.id).await.unwrap().len(), 0);
     assert_eq!(audit_count(&pool, "action.requested").await, 1);
     assert_eq!(audit_count(&pool, "action.completed").await, 0);
+    assert_eq!(
+        outbox_count(&pool, "parking.action.requested").await,
+        1,
+        "the request event is atomic with the action row"
+    );
+    assert_eq!(outbox_count(&pool, "parking.action.decided").await, 0);
 
     // ── idempotency ─────────────────────────────────────────────────────────
     let replay = actions::create(&pool, AGENT, &request("BLOCK_SLOT", B01, "k1"))
@@ -292,6 +306,7 @@ async fn action_gates() {
             ends_at: Utc::now() + Duration::hours(1),
             idempotency_key: "hold-1".to_string(),
             user_id: None,
+            vehicle_plate: None,
         },
     )
     .await
@@ -349,6 +364,13 @@ async fn action_gates() {
     assert_eq!(audit_count(&pool, "action.rejected").await, 1);
     assert_eq!(audit_count(&pool, "action.cancelled").await, 1);
     assert_eq!(audit_count(&pool, "action.expired").await, 1);
+
+    // ── the domain-event contract mirrors the audit trail ───────────────────
+    assert_eq!(outbox_count(&pool, "parking.action.requested").await, 7);
+    assert_eq!(outbox_count(&pool, "parking.action.decided").await, 6);
+    assert_eq!(outbox_count(&pool, "parking.action.completed").await, 3);
+    assert_eq!(outbox_count(&pool, "parking.action.failed").await, 1);
+    assert_eq!(outbox_count(&pool, "parking.action.cancelled").await, 1);
 }
 
 #[tokio::test]
@@ -364,9 +386,10 @@ async fn reclaim_stale_action() {
         .expect("connect");
     reset(&pool).await;
 
-    let CreateOutcome::Created(action) = actions::create(&pool, AGENT, &request("BLOCK_SLOT", B01, "r1"))
-        .await
-        .expect("create")
+    let CreateOutcome::Created(action) =
+        actions::create(&pool, AGENT, &request("BLOCK_SLOT", B01, "r1"))
+            .await
+            .expect("create")
     else {
         panic!("new");
     };
@@ -381,7 +404,10 @@ async fn reclaim_stale_action() {
     .await
     .expect("force executing");
 
-    let system = Actor { kind: "system", id: "test" };
+    let system = Actor {
+        kind: "system",
+        id: "test",
+    };
     let reclaimed = actions::reclaim_stale(&pool, Duration::minutes(15), system)
         .await
         .expect("reclaim");
@@ -397,4 +423,5 @@ async fn reclaim_stale_action() {
     .await
     .expect("audit");
     assert_eq!(audit, 1);
+    assert_eq!(outbox_count(&pool, "parking.action.reclaimed").await, 1);
 }
