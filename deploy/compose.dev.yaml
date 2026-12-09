@@ -1,25 +1,149 @@
-# Local development broker for the DeviceHub telemetry slice.
+# Local development stack for the DeviceHub parking slice.
 #
-# Mosquitto only. The database is Neon (see PHASE_2_PLAN.md §3), so there is
-# deliberately no Postgres service here.
+# Everything except the LLM/embedding providers runs locally:
+#   - PostgreSQL with pgvector
+#   - Redis for the arq queue
+#   - Mosquitto with per-device ACLs
+#   - Rust hub (`all`: API + ingest worker)
+#   - Python API (`alembic upgrade head` + arq + uvicorn)
+#
+# Web/docs stay on the host for now; this is not a full production stack:
+#   pnpm install
+#   pnpm --filter web dev          # http://localhost:3000
+#   pnpm --filter docs dev         # http://localhost:3001
 #
 # Usage:
-#   ./deploy/mosquitto/gen-passwd.sh
-#   docker compose -f deploy/compose.dev.yaml up -d
+#   cp deploy/.env.example deploy/.env   # optional overrides
+#   docker compose -f deploy/compose.dev.yaml up --build
+#
+# No Postgres, Redis, or MQTT cloud service is required for local development.
+# The hub applies `core`/`parking` SQLx migrations on boot. The API container
+# applies `public` Alembic migrations before starting uvicorn + arq.
 
 name: devicehub-dev
 
 services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: research_workspace
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d research_workspace"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mosquitto-init:
+    image: eclipse-mosquitto:2
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        rm -f /mosquitto/passwd/passwd
+        mosquitto_passwd -b -c /mosquitto/passwd/passwd hub "$$HUB_MQTT_PASSWORD"
+        mosquitto_passwd -b /mosquitto/passwd/passwd "d_0192f3c4-1a2b-7c3d-8e4f-5a6b7c8d9e0f" "$$DEVICE_PASSWORD"
+        chmod 644 /mosquitto/passwd/passwd
+    environment:
+      HUB_MQTT_PASSWORD: ${HUB_MQTT_PASSWORD:-hubpass}
+      DEVICE_PASSWORD: ${DEVICE_PASSWORD:-devicepass}
+    volumes:
+      - mosquitto-passwd:/mosquitto/passwd
+
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    depends_on:
+      mosquitto-init:
+        condition: service_completed_successfully
     ports:
       - "1883:1883"
     volumes:
+      - mosquitto-passwd:/mosquitto/passwd:ro
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./mosquitto/acl:/mosquitto/config/acl:ro
-      - ./mosquitto/passwd:/mosquitto/config/passwd:ro
       - mosquitto-data:/mosquitto/data
 
+  hub:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+    environment:
+      HUB_DATABASE_URL: postgres://postgres:postgres@postgres:5432/research_workspace
+      HUB_API_TOKEN: ${HUB_API_TOKEN:-dev-hub-agent-token}
+      HUB_OPERATOR_TOKEN: ${HUB_OPERATOR_TOKEN:-dev-hub-operator-token}
+      HUB_BIND_HOST: 0.0.0.0
+      PORT: 8080
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      MQTT_TLS: "false"
+      MQTT_USERNAME: hub
+      MQTT_PASSWORD: ${HUB_MQTT_PASSWORD:-hubpass}
+      MQTT_TOPIC_PREFIX: dh/v1
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "8080:8080"
+
+  api:
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      hub:
+        condition: service_started
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/research_workspace
+      REDIS_URL: redis://redis:6379
+      HUB_API_URL: http://hub:8080
+      HUB_API_TOKEN: ${HUB_API_TOKEN:-dev-hub-agent-token}
+      ALLOW_EMBEDDING_FALLBACK: "true"
+      MODEL_GATEWAY_GROQ_API_KEY: ${MODEL_GATEWAY_GROQ_API_KEY:-}
+      MODEL_GATEWAY_OPENROUTER_API_KEY: ${MODEL_GATEWAY_OPENROUTER_API_KEY:-}
+      COHERE_API_KEY: ${COHERE_API_KEY:-}
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
+    ports:
+      - "8000:8000"
+    volumes:
+      - api-data:/app/.data
+
 volumes:
+  postgres-data:
+  redis-data:
   mosquitto-data:
+  mosquitto-passwd:
+  api-data:
