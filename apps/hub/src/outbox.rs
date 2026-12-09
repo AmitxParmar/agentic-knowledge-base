@@ -1,19 +1,27 @@
-//! Transactional outbox for parking domain events (P2).
+//! Transactional outbox for parking domain events (P2/P3).
 //!
 //! Domain events are written in the same transaction as the state change they
-//! describe. A dispatcher claims due rows with `for update skip locked` and
-//! marks them after publish. P2 defines the storage and claim contract; the
-//! browser stream/dispatcher is wired with the P3 UI.
+//! describe. A dispatcher claims due rows with `for update skip locked`,
+//! publishes them to the parking SSE stream, and marks them delivered.
+
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use serde::Serialize;
 use serde_json::Value;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 pub const SCHEMA_VERSION: i32 = 1;
 pub const MAX_CLAIM_BATCH: i64 = 100;
+pub const MAX_FETCH_BATCH: i64 = 500;
 pub const MIN_LEASE_SECONDS: i64 = 5;
 pub const MAX_LEASE_SECONDS: i64 = 3600;
+
+pub const DISPATCH_BATCH: i64 = 50;
+pub const DISPATCH_LEASE_SECONDS: i64 = 30;
+pub const DISPATCH_INTERVAL: Duration = Duration::from_secs(1);
 
 const OUTBOX_COLUMNS: &str = "o.id, o.event_id, o.tenant_id, o.event_type, o.schema_version, \
      o.producer, o.occurred_at, o.recorded_at, o.correlation_id, o.causation_id, o.subject_type, \
@@ -52,6 +60,72 @@ pub struct OutboxRow {
     pub attempts: i32,
     pub next_attempt_at: DateTime<Utc>,
     pub last_error: Option<String>,
+}
+
+/// Public envelope pushed to the parking SSE stream and replayed by cursor.
+///
+/// Dispatch bookkeeping (`attempts`, `next_attempt_at`, `last_error`) is
+/// intentionally absent: consumers see the event, not the delivery internals.
+#[derive(Debug, Clone, Serialize)]
+pub struct DomainEvent {
+    pub id: i64,
+    pub event_id: Uuid,
+    pub tenant_id: Uuid,
+    pub event_type: String,
+    pub schema_version: i32,
+    pub producer: String,
+    pub occurred_at: DateTime<Utc>,
+    pub recorded_at: DateTime<Utc>,
+    pub correlation_id: Option<Uuid>,
+    pub causation_id: Option<Uuid>,
+    pub subject_type: String,
+    pub subject_id: Uuid,
+    pub payload: Value,
+}
+
+impl From<&OutboxRow> for DomainEvent {
+    fn from(row: &OutboxRow) -> Self {
+        Self {
+            id: row.id,
+            event_id: row.event_id,
+            tenant_id: row.tenant_id,
+            event_type: row.event_type.clone(),
+            schema_version: row.schema_version,
+            producer: row.producer.clone(),
+            occurred_at: row.occurred_at,
+            recorded_at: row.recorded_at,
+            correlation_id: row.correlation_id,
+            causation_id: row.causation_id,
+            subject_type: row.subject_type.clone(),
+            subject_id: row.subject_id,
+            payload: row.payload.clone(),
+        }
+    }
+}
+
+/// One dispatcher pass. A claimed row is either marked delivered or left for
+/// the next lease after a storage error.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DispatchReport {
+    pub claimed: usize,
+    pub dispatched: usize,
+    pub failed: usize,
+}
+
+/// Browser event name for a domain event type.
+///
+/// The outbox keeps the precise `parking.*` type; the stream uses the small,
+/// stable vocabulary from the SSE contract.
+pub fn stream_event_name(event_type: &str) -> &'static str {
+    if event_type.starts_with("parking.reservation.") {
+        "reservation.updated"
+    } else if event_type.starts_with("parking.action.") {
+        "action.updated"
+    } else if event_type.starts_with("parking.incident.") {
+        "incident.updated"
+    } else {
+        "parking.event"
+    }
 }
 
 /// Append one event inside an existing write transaction.
@@ -152,4 +226,104 @@ pub async fn mark_failed(
     .execute(db)
     .await
     .map(|_| ())
+}
+
+/// Read events after a cursor for `Last-Event-ID` replay.
+pub async fn fetch_after(
+    db: &PgPool,
+    after_id: i64,
+    limit: i64,
+) -> Result<Vec<OutboxRow>, sqlx::Error> {
+    let limit = limit.clamp(1, MAX_FETCH_BATCH);
+    sqlx::query_as::<_, OutboxRow>(&format!(
+        "select {OUTBOX_COLUMNS}
+         from core.outbox o
+         where o.id > $1
+         order by o.id asc
+         limit $2"
+    ))
+    .bind(after_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// Claim one batch, publish each row to the in-process parking stream, then
+/// mark it delivered.
+///
+/// `broadcast::send` fails when no browser is subscribed. That is not a
+/// delivery failure: the row is durable and remains replayable by cursor, and
+/// the UI can always refetch current state. It is still marked dispatched so a
+/// quiet prototype does not accumulate retries forever.
+pub async fn dispatch_once(
+    db: &PgPool,
+    events: &broadcast::Sender<DomainEvent>,
+    limit: i64,
+    lease_seconds: i64,
+) -> Result<DispatchReport, sqlx::Error> {
+    let rows = claim(db, limit, lease_seconds).await?;
+    let mut report = DispatchReport {
+        claimed: rows.len(),
+        ..DispatchReport::default()
+    };
+
+    for row in rows {
+        let id = row.id;
+        let event = DomainEvent::from(&row);
+        let _ = events.send(event);
+
+        match mark_dispatched(db, id).await {
+            Ok(()) => report.dispatched += 1,
+            Err(err) => {
+                report.failed += 1;
+                tracing::error!(outbox_id = id, %err, "outbox dispatch mark failed");
+            }
+        }
+    }
+
+    Ok(report)
+}
+
+/// Background dispatcher. One instance is started by the worker.
+pub async fn run_dispatcher(db: PgPool, events: broadcast::Sender<DomainEvent>) {
+    let mut ticker = tokio::time::interval(DISPATCH_INTERVAL);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    loop {
+        ticker.tick().await;
+        match dispatch_once(&db, &events, DISPATCH_BATCH, DISPATCH_LEASE_SECONDS).await {
+            Ok(report) if report.claimed > 0 => {
+                tracing::info!(
+                    claimed = report.claimed,
+                    dispatched = report.dispatched,
+                    failed = report.failed,
+                    "outbox dispatch"
+                );
+            }
+            Ok(_) => {}
+            Err(err) => tracing::error!(%err, "outbox dispatch claim failed"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stream_event_name;
+
+    #[test]
+    fn maps_domain_events_to_browser_names() {
+        assert_eq!(
+            stream_event_name("parking.reservation.held"),
+            "reservation.updated"
+        );
+        assert_eq!(
+            stream_event_name("parking.action.decided"),
+            "action.updated"
+        );
+        assert_eq!(
+            stream_event_name("parking.incident.opened"),
+            "incident.updated"
+        );
+        assert_eq!(stream_event_name("parking.other"), "parking.event");
+    }
 }

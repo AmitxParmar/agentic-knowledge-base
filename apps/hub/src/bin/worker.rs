@@ -14,5 +14,13 @@ async fn main() -> anyhow::Result<()> {
     db::migrate(&pool).await?;
 
     let (events, _) = broadcast::channel(1024);
-    worker::run(settings, pool, events, Arc::new(Stats::default())).await
+    let (domain_events, _) = broadcast::channel(1024);
+    worker::run(
+        settings,
+        pool,
+        events,
+        domain_events,
+        Arc::new(Stats::default()),
+    )
+    .await
 }

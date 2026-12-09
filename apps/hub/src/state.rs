@@ -10,6 +10,8 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::outbox::DomainEvent;
+
 /// One update pushed to connected browsers.
 #[derive(Debug, Clone, Serialize)]
 pub struct DeviceStateEvent {
@@ -71,6 +73,8 @@ pub struct AppState {
     pub db: PgPool,
     pub settings: Arc<Settings>,
     pub events: broadcast::Sender<DeviceStateEvent>,
+    /// Parking outbox events published by the worker dispatcher.
+    pub domain_events: broadcast::Sender<DomainEvent>,
     pub stats: Arc<Stats>,
 }
 
@@ -79,12 +83,14 @@ impl AppState {
         db: PgPool,
         settings: Arc<Settings>,
         events: broadcast::Sender<DeviceStateEvent>,
+        domain_events: broadcast::Sender<DomainEvent>,
         stats: Arc<Stats>,
     ) -> Self {
         Self {
             db,
             settings,
             events,
+            domain_events,
             stats,
         }
     }

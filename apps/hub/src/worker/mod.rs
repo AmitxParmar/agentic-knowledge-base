@@ -15,6 +15,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::outbox::{self, DomainEvent};
 use crate::state::{DeviceStateEvent, Stats};
 
 const BROKER_RETRY_DELAY: Duration = Duration::from_secs(2);
@@ -25,10 +26,13 @@ pub async fn run(
     settings: Settings,
     db: PgPool,
     events: broadcast::Sender<DeviceStateEvent>,
+    domain_events: broadcast::Sender<DomainEvent>,
     stats: Arc<Stats>,
 ) -> anyhow::Result<()> {
     let sweeper = tokio::spawn(sweep_loop(settings.clone(), db.clone(), events.clone()));
+    let dispatcher = tokio::spawn(outbox::run_dispatcher(db.clone(), domain_events));
     let result = ingest_loop(&settings, &db, &events, &stats).await;
+    dispatcher.abort();
     sweeper.abort();
     result
 }

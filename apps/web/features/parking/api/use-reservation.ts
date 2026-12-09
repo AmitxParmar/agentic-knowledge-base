@@ -3,7 +3,7 @@
  * ---------------------------------------
  * Purpose:    One reservation with its slot and lot names.
  * Dependencies: @tanstack/react-query, client.ts, query-keys.ts
- * Scope:      Reservation status page.
+ * Scope:      Reservation status page; SSE invalidation plus polling fallback.
  */
 
 "use client";

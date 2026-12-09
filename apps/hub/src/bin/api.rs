@@ -13,7 +13,14 @@ async fn main() -> anyhow::Result<()> {
     db::migrate(&pool).await?;
 
     let (events, _) = broadcast::channel(1024);
-    let state = AppState::new(pool, Arc::new(settings), events, Arc::new(Stats::default()));
+    let (domain_events, _) = broadcast::channel(1024);
+    let state = AppState::new(
+        pool,
+        Arc::new(settings),
+        events,
+        domain_events,
+        Arc::new(Stats::default()),
+    );
 
     api::serve(state, api::shutdown_signal()).await
 }

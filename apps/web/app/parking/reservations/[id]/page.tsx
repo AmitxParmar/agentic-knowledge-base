@@ -1,8 +1,8 @@
 /**
  * app/parking/reservations/[id]/page.tsx
  * --------------------------------------
- * Purpose:    Reservation status page. Polls the hub so hold expiry and
- *             no-show transitions appear without a manual reload.
+ * Purpose:    Reservation status page. The parking layout's SSE stream
+ *             invalidates this query; polling is the fallback.
  * Dependencies: use-reservation, reservation-detail, parking-state
  * Scope:      Presentation only; transitions are validated by the hub.
  */

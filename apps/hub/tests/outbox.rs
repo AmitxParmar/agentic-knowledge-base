@@ -7,6 +7,7 @@ use chrono::Utc;
 use devicehub_hub::outbox::{self, NewEvent};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 const RESET: [&str; 3] = [
@@ -104,6 +105,54 @@ async fn outbox_claim_and_dispatch_contract() {
             .await
             .expect("dispatched flag");
     assert!(dispatched);
+
+    // P3 dispatcher: claim, publish to the stream, and mark delivered.
+    let mut tx = pool.begin().await.expect("begin second event");
+    let second_event_id = outbox::append(
+        &mut tx,
+        NewEvent {
+            event_type: "parking.reservation.confirmed",
+            tenant_id,
+            producer: "test",
+            occurred_at: Utc::now(),
+            correlation_id: Some(subject_id),
+            causation_id: None,
+            subject_type: "reservation",
+            subject_id,
+            payload: json!({ "reservation_id": subject_id, "status": "CONFIRMED" }),
+        },
+    )
+    .await
+    .expect("append second event");
+    tx.commit().await.expect("commit second event");
+
+    let (domain_events, mut receiver) = broadcast::channel(8);
+    let report = outbox::dispatch_once(&pool, &domain_events, 10, 5)
+        .await
+        .expect("dispatch");
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.dispatched, 1);
+    assert_eq!(report.failed, 0);
+
+    let published = receiver.try_recv().expect("published domain event");
+    assert_eq!(published.event_id, second_event_id);
+    assert_eq!(published.event_type, "parking.reservation.confirmed");
+    assert_eq!(published.subject_id, subject_id);
+    assert_eq!(
+        outbox::stream_event_name(&published.event_type),
+        "reservation.updated"
+    );
+
+    let replay = outbox::fetch_after(&pool, published.id - 1, 10)
+        .await
+        .expect("fetch after");
+    assert_eq!(replay.len(), 1);
+    assert_eq!(replay[0].event_id, second_event_id);
+
+    assert!(outbox::claim(&pool, 10, 5)
+        .await
+        .expect("post-dispatch claim")
+        .is_empty());
 
     for statement in RESET {
         let _ = sqlx::query(statement).execute(&pool).await;

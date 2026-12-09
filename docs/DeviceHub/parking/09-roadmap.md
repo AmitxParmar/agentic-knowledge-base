@@ -27,7 +27,7 @@ phase-number collision in the original plan.
 | **M10** | Production readiness | Security, CI/CD, docs, demo | **Started** — local-Docker slice; see M10 record; hardening paused behind P1–P4 |
 | **P1** | Reservation prototype core | Read APIs, logical slot projection, atomic reservation event | Implemented — gates pass; see [P1 record](P1_RESERVATION_PROTOTYPE.md) |
 | **P2** | Reservation event contract | `core.outbox`, reservation/action events, claim/retry | Implemented — gates pass; see [P2 record](P2_RESERVATION_EVENT_CONTRACT.md) |
-| **P3** | User prototype | Availability, booking, reservation status, operator incidents/approvals | UI implemented — typecheck/lint/build pass; see [P3 record](P3_USER_PROTOTYPE.md); dispatcher/domain SSE pending |
+| **P3** | User prototype | Availability, booking, reservation status, operator incidents/approvals | Complete — UI, dispatcher/domain SSE and live smoke pass; see [P3 record](P3_USER_PROTOTYPE.md) |
 
 ## 2. Gates
 
@@ -189,12 +189,11 @@ M0–M10.
 | Phase | Outcome |
 |---|---|
 | **P1** | Reservation prototype core: read APIs, stable response shape, optional vehicle, past-time guard, logical slot projection, atomic reservation/slot events |
-| **P2** | Reservation event contract: `core.outbox`, `parking.reservation.*`, action outcome events, claim/retry; [dispatcher/SSE wiring](P2_RESERVATION_EVENT_CONTRACT.md) deferred to P3 |
-| **P3** | User prototype: parking availability page, booking flow, reservation status, basic operator incident/approval view ([record](P3_USER_PROTOTYPE.md)) |
+| **P2** | Reservation event contract: `core.outbox`, `parking.reservation.*`, action outcome events, claim/retry; [dispatcher/SSE wiring](P2_RESERVATION_EVENT_CONTRACT.md) completed in P3 |
+| **P3** | User prototype: parking availability page, booking flow, reservation status, basic operator incident/approval view, worker dispatcher, `/v1/parking/stream` ([record](P3_USER_PROTOTYPE.md)) |
 | **P4** | System design closure: final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams |
 | **P5** | Resume M10 production hardening |
 
-P1 and P2 are implemented. P3 UI is implemented and verified by typecheck,
-lint and production build; the outbox dispatcher/domain SSE follow-up remains
-inside P3. P4–P5 start only after P3 is reviewed. M10 hardening stays paused
-until P5.
+P1, P2 and P3 are implemented. P3 is verified by typecheck, lint, production
+build, Rust DB gates, and a live dispatcher/SSE smoke. P4–P5 start only after P3
+is reviewed. M10 hardening stays paused until P5.

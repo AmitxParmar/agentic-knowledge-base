@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Planning index; M0–M9 implemented, prototype track P1–P3 in progress |
+| Status | Planning index; M0–M9 implemented, prototype track P1–P3 complete |
 | Parent | [Parking README](README.md) |
 | Detail | [09-roadmap](09-roadmap.md) |
 | Rule | One phase = one branch = one coding agent |
@@ -27,7 +27,7 @@ approved separately. Do not implement a later phase early.
 | Next | M10 — [production readiness started](M10_PRODUCTION_READINESS.md); thin local-Docker slice |
 | P1 | Reservation prototype core — [implemented, gates pass](P1_RESERVATION_PROTOTYPE.md); M10 hardening paused for prototype completion |
 | P2 | Reservation event contract — [implemented, gates pass](P2_RESERVATION_EVENT_CONTRACT.md) |
-| P3 | User prototype — [UI implemented, build gates pass](P3_USER_PROTOTYPE.md); dispatcher/domain SSE follow-up pending |
+| P3 | User prototype — [complete](P3_USER_PROTOTYPE.md); UI, outbox dispatcher and domain SSE wired |
 
 ## 2. How to run this with coding agents
 
@@ -78,7 +78,7 @@ Keep one **schema owner** at a time.
 | **M10** | Production readiness | End-to-end demo + known limits |
 | **P1** | Reservation prototype core | Read back, logical projection and atomic reservation event pass |
 | **P2** | Reservation event contract | Atomic outbox events and claim/retry contract pass |
-| **P3** | User prototype | Availability, booking, status and operator UI compile/build; dispatcher/domain SSE follow-up remains |
+| **P3** | User prototype | Availability, booking, status, operator UI, outbox dispatcher and domain SSE pass build and DB gates |
 
 ## 4. Phase details
 
@@ -268,7 +268,7 @@ Next phase ready? yes/no
 | M10 | | | |
 | P1 | Reservation reads, optional vehicle, past-start guard, coarse logical projection, atomic local reservation events; `ADJUST_RESERVATION` cancellation-only | 2026-12-02 | — |
 | P2 | One `core.outbox`; atomic reservation/action events; claim/lease/retry contract; dispatcher/SSE wiring deferred to P3 | 2026-12-02 | — |
-| P3 | Separate `features/parking` UI; same-origin proxies; server-only operator token; polling now, dispatcher/domain SSE follow-up | 2026-12-09 | — |
+| P3 | Separate `features/parking` UI; same-origin proxies; server-only operator token; dispatcher plus dedicated outbox-cursor SSE, polling fallback | 2026-12-09 | — |
 
 ## 8. Stop conditions
 
@@ -290,7 +290,7 @@ record.
 |---|---|---|
 | **P1** | Reservation prototype core: read APIs, stable schema, vehicle field, past-time guard, logical slot projection, atomic reservation events | [P1_RESERVATION_PROTOTYPE](P1_RESERVATION_PROTOTYPE.md) |
 | **P2** | Reservation event contract: `core.outbox`, `parking.reservation.*`, `parking.action.*`, claim/lease/retry, dispatch/SSE decision | [P2_RESERVATION_EVENT_CONTRACT](P2_RESERVATION_EVENT_CONTRACT.md) |
-| **P3** | User prototype: parking availability page, hold/confirm/cancel, reservation status, operator incident/approval view — [P3_USER_PROTOTYPE](P3_USER_PROTOTYPE.md) | UI implemented; dispatcher/domain SSE follow-up pending |
+| **P3** | User prototype: parking availability page, hold/confirm/cancel, reservation status, operator incident/approval view — [P3_USER_PROTOTYPE](P3_USER_PROTOTYPE.md) | Complete: UI, outbox dispatcher, domain SSE and live smoke pass |
 | **P4** | System design closure: final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams | P3 flows proven |
 | **P5** | Resume M10 production hardening: RLS, production MQTT, rate limits, secrets, CI/CD, backup verification | P4 accepted |
 

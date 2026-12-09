@@ -129,3 +129,24 @@ export interface DecisionResponse {
   status: string;
   action: ActionRequest;
 }
+
+/**
+ * Envelope pushed on `/api/parking/stream`. The event name is
+ * `reservation.updated`, `action.updated`, `incident.updated` or
+ * `parking.event`; `event_type` keeps the precise `parking.*` source type.
+ */
+export interface ParkingDomainEvent {
+  id: number;
+  event_id: string;
+  tenant_id: string;
+  event_type: string;
+  schema_version: number;
+  producer: string;
+  occurred_at: string;
+  recorded_at: string;
+  correlation_id: string | null;
+  causation_id: string | null;
+  subject_type: string;
+  subject_id: string;
+  payload: Record<string, unknown>;
+}

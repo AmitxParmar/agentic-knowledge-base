@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | UI implemented; outbox dispatcher/domain SSE follow-up pending |
+| Status | **Complete** — UI, outbox dispatcher and domain SSE wired and verified |
 | Parent | [Parking README](README.md) |
 | Preceded by | [P1 reservation core](P1_RESERVATION_PROTOTYPE.md), [P2 event contract](P2_RESERVATION_EVENT_CONTRACT.md) |
 | Next | [P4 system design closure](MASTER_PLAN.md#9-prototype-completion-track-inserted-before-m10-hardening) |
@@ -19,6 +19,7 @@ Agentic Knowledge Base or the DeviceHub dashboard.
 | Booking | `/parking` | Select a slot, provide an optional plate, create a 10-minute hold |
 | Reservation status | `/parking/reservations/{id}` | See hold expiry and run only the legal next transition |
 | Operator view | `/parking/operator` | Read incidents, resolve them, and approve or reject pending actions |
+| Live refresh | all parking routes | `reservation.updated` / `action.updated` SSE frames invalidate the relevant TanStack Query caches |
 
 The site header now includes **Parking**. Existing DeviceHub routes and the
 Knowledge Base routes are unchanged.
@@ -32,19 +33,22 @@ Knowledge Base routes are unchanged.
 | **P3-D3** | Operator decisions use a separate server-only `HUB_OPERATOR_TOKEN` | Approvals need an operator role; an agent token must not be able to approve |
 | **P3-D4** | Reservation actions are limited to the status page's legal transitions | The hub still validates every transition; the UI is not the authority |
 | **P3-D5** | The operator UI cannot create actions | Agent proposals arrive through the existing action API; the operator only decides |
-| **P3-D6** | Prototype freshness uses TanStack Query polling | The domain SSE/outbox dispatcher is a P3 follow-up and does not block the HTTP flows |
+| **P3-D6** | Prototype freshness uses domain SSE plus TanStack Query polling | SSE invalidates query caches immediately; polling remains the fallback for reconnects and split-process deployments |
 | **P3-D7** | No user authentication or tenant selector in P3 | P1 deliberately kept `user_id` optional; auth and RLS remain P4/P5 work |
 | **P3-D8** | No new database migration in P3 | P3 reads and writes only the P1/P2 schema |
+| **P3-D9** | Dedicated `/v1/parking/stream` uses `core.outbox.id` as its cursor | Telemetry `/v1/stream` keeps its existing `core.telemetry_event.id` cursor and `device.state` contract unchanged |
 
 ## 3. Web structure
 
 ```text
 apps/web/
   app/parking/
+    layout.tsx                       one parking domain stream for all routes
     page.tsx                         availability + booking
     operator/page.tsx                incidents + approvals
     reservations/[id]/page.tsx       reservation status
   app/api/parking/
+    stream/route.ts                  same-origin parking SSE passthrough
     lots/route.ts
     availability/route.ts
     lots/[id]/states/route.ts
@@ -59,6 +63,7 @@ apps/web/
     api/                             client, query keys, queries, mutations
     components/                      board, booking, status, incident, approval UI
     hooks/use-booking-window.ts      validated booking-window view model
+    hooks/use-parking-stream.ts      SSE cache invalidation
     utils/                           time and status presentation
     types.ts
 ```
@@ -84,8 +89,15 @@ views still work and approval/resolution mutations fail closed with a clear
 ## 5. Behaviour and limits
 
 - A hold can be created only for an available slot and a valid future window.
-- The status page polls, so an expired hold and later worker transition appear
-  without a reload.
+- The worker dispatcher claims `core.outbox`, publishes to
+  `state.domain_events`, and marks the row dispatched. `/v1/parking/stream`
+  sends `reservation.updated` and `action.updated` frames with the outbox row
+  id as the SSE id.
+- A reconnecting browser forwards `Last-Event-ID`; the hub replays from
+  `core.outbox`. If the gap exceeds the replay window, the stream sends
+  `resync`, and the client invalidates all parking queries.
+- TanStack Query invalidation refreshes availability, slot state, reservation
+  status, incidents and approvals. Polling remains a fallback.
 - Confirm, cancel, check-in and check-out are offered only for statuses where
   the hub accepts them.
 - Incident resolution and action decisions go through the operator token.
@@ -93,9 +105,10 @@ views still work and approval/resolution mutations fail closed with a clear
   executor.
 - The action queue is intentionally empty until an investigator/action request
   exists. The UI does not fabricate one.
-- Domain event SSE and the `core.outbox` dispatcher are **not** wired in this
-  slice. Rows remain pending by design; P2 records the claim/lease/retry
-  contract.
+- Live domain fan-out assumes the single-process `all` binary (ADR-0014). In a
+  split API/worker deployment, the API process does not share the worker's
+  broadcast channel; polling and cursor replay still cover state, and a shared
+  bus is P4 work.
 
 ## 6. Verification performed
 
@@ -103,15 +116,21 @@ views still work and approval/resolution mutations fail closed with a clear
 |---|---|---|
 | Types | `mise exec node@26.7.0 -- pnpm --filter web check-types` | Pass |
 | Lint | `mise exec node@26.7.0 -- pnpm --filter web lint` | Pass, zero warnings |
-| Production build | `mise exec node@26.7.0 -- pnpm --filter web build` | Pass; all parking pages and API routes emitted |
-| Rust baseline | Existing P1/P2 gates | Unchanged from P2; no Rust source edited in P3 |
+| Production build | `mise exec node@26.7.0 -- pnpm --filter web build` | Pass; all parking pages and API routes emitted, including `/api/parking/stream` |
+| Rust format | `cargo fmt --check` | Pass |
+| Rust lint | `cargo clippy -p devicehub-hub --all-targets -- -D warnings` | Pass |
+| Rust DB gates | `TEST_DATABASE_URL=… cargo test -p devicehub-hub -- --test-threads=1` | Pass: migrations, outbox dispatcher/replay, parking, parking events, incidents, actions |
+| Live hub smoke | `all` binary against disposable Postgres, port 18082 | Hold `201`; outbox row id `2` dispatched; SSE frame `reservation.updated` with `id: 2` received |
+| Live replay | `Last-Event-ID: 1` against `/v1/parking/stream` | Event id `2` replayed from `core.outbox` |
+| Web proxy smoke | `next start` on port 13000, proxy `Last-Event-ID: 1` | Same frame forwarded from `/api/parking/stream` without browser token |
 
-Not performed in this slice: live browser click-through against a running hub,
+Not performed: live browser click-through (curl-level stream verification only),
 screen-reader audit, and visual regression snapshots. The build confirms route
-compilation only.
+compilation, not visual correctness.
 
 ## 7. Preservation statement
 
 P3 is additive. No existing Knowledge Base route, DeviceHub route, P1/P2 Rust
-behaviour, migration or document was removed or rewritten. M10 hardening
-remains paused until P4 and P5 are reviewed.
+behaviour, migration or document was removed or rewritten. The existing
+`/v1/stream` telemetry cursor and `device.state` frames are unchanged. M10
+hardening remains paused until P4 and P5 are reviewed.

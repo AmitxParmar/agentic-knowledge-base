@@ -18,11 +18,13 @@ async fn main() -> anyhow::Result<()> {
     db::migrate(&pool).await?;
 
     let (events, _) = broadcast::channel(1024);
+    let (domain_events, _) = broadcast::channel(1024);
     let stats = Arc::new(Stats::default());
     let state = AppState::new(
         pool.clone(),
         Arc::clone(&settings),
         events.clone(),
+        domain_events.clone(),
         Arc::clone(&stats),
     );
 
@@ -31,6 +33,7 @@ async fn main() -> anyhow::Result<()> {
         (*settings).clone(),
         pool,
         events,
+        domain_events,
         Arc::clone(&stats),
     ));
 

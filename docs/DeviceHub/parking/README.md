@@ -5,7 +5,7 @@ It is a new product line, not a feature toggle inside the bench-robot demo.
 
 | | |
 |---|---|
-| Status | Prototype in progress — P1/P2 implemented, P3 UI implemented, M10 hardening paused |
+| Status | Prototype P1–P3 complete; M10 hardening paused until P4/P5 |
 | Parent | [DeviceHub AI](../README.md) |
 | Domain | Parking reservations, slot occupancy, incidents, agentic investigation |
 | Reuses | Rust hub, MQTT ingest, Neon Postgres, SSE, Next.js dashboard, Python KB/RAG |
@@ -101,7 +101,7 @@ to avoid the phase-number collision.
 | M10 | Production readiness and portfolio (hardening paused behind P1–P4) |
 | P1 | Reservation prototype core (implemented) |
 | P2 | Reservation event contract (implemented) |
-| P3 | User prototype (UI implemented; dispatcher/SSE follow-up pending) |
+| P3 | User prototype (complete: UI, dispatcher and domain SSE) |
 
 ## 6. Non-negotiables
 

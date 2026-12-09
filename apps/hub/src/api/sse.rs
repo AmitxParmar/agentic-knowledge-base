@@ -16,6 +16,7 @@ use chrono::{DateTime, Utc};
 use futures_core::Stream;
 use uuid::Uuid;
 
+use crate::outbox::{self, DomainEvent};
 use crate::state::{AppState, DeviceStateEvent};
 
 const REPLAY_LIMIT: i64 = 100;
@@ -45,6 +46,52 @@ pub async fn stream(
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "sse subscriber lagged; continuing");
                     continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("keepalive"),
+    )
+}
+
+/// Parking domain events from `core.outbox`.
+///
+/// This is intentionally a separate stream from `/v1/stream`: telemetry uses
+/// `core.telemetry_event.id` as its cursor, while parking uses `core.outbox.id`.
+/// Keeping them separate preserves the existing `device.state` cursor contract.
+pub async fn parking_stream(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let mut receiver = state.domain_events.subscribe();
+    let last_id = last_event_id(&headers);
+
+    let (replay, truncated) = match last_id {
+        Some(id) => fetch_domain_after(&state, id).await,
+        None => (Vec::new(), false),
+    };
+
+    let stream = async_stream::stream! {
+        for event in replay {
+            yield Ok(to_domain_sse_event(&event));
+        }
+        if truncated {
+            // The cursor is older than the replay window. Tell the client to
+            // refetch current state; live events continue after this frame.
+            yield Ok(Event::default().event("resync").data("{}"));
+        }
+
+        loop {
+            match receiver.recv().await {
+                Ok(event) => yield Ok(to_domain_sse_event(&event)),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "parking sse subscriber lagged; continuing");
+                    yield Ok(Event::default().event("resync").data("{}"));
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
@@ -105,4 +152,30 @@ fn to_sse_event(event: &DeviceStateEvent) -> Event {
         sse = sse.id(id.to_string());
     }
     sse
+}
+
+/// Fetch one extra row so a full window can be detected and reported as a
+/// `resync`, rather than silently dropping the remainder.
+async fn fetch_domain_after(state: &AppState, last_id: i64) -> (Vec<DomainEvent>, bool) {
+    let rows = outbox::fetch_after(&state.db, last_id, REPLAY_LIMIT + 1).await;
+
+    match rows {
+        Ok(mut rows) => {
+            let truncated = rows.len() as i64 > REPLAY_LIMIT;
+            rows.truncate(REPLAY_LIMIT as usize);
+            (rows.iter().map(DomainEvent::from).collect(), truncated)
+        }
+        Err(err) => {
+            tracing::error!(%err, "parking sse replay query failed");
+            (Vec::new(), true)
+        }
+    }
+}
+
+fn to_domain_sse_event(event: &DomainEvent) -> Event {
+    let data = serde_json::to_string(event).unwrap_or_else(|_| "{}".to_string());
+    Event::default()
+        .event(outbox::stream_event_name(&event.event_type))
+        .id(event.id.to_string())
+        .data(data)
 }

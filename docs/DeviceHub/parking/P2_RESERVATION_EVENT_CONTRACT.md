@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | **Implemented** — gates pass, not committed; P3 not started |
+| Status | **Implemented and committed** — P3 dispatcher/domain SSE follow-on complete |
 | Parent | [Master phase plan](MASTER_PLAN.md) |
 | Track | Prototype completion, inserted before M10 production hardening |
 | Prerequisite | [P1](P1_RESERVATION_PROTOTYPE.md) gate |
 | Scope | `core.outbox`, atomic `parking.reservation.*` and `parking.action.*` events, claim/retry contract |
-| Out of scope | Browser UI, dispatcher implementation, SSE cursor changes, new queue, ClickHouse, hardware |
+| Out of scope | New queue, ClickHouse, hardware. Browser UI and dispatcher/SSE were completed in P3 |
 
 ## 0. Why this phase exists
 
@@ -104,14 +104,17 @@ reservation payload includes `reservation_id`, `slot_id`, `status`, `logical`,
 - `mark_dispatched(db, id)` — terminal success.
 - `mark_failed(db, id, error, retry_after_seconds)` — release for retry.
 
-P3 will own the loop that calls `claim`, publishes over SSE, then marks the row.
-No API or worker loop is started in P2, so pending rows are expected.
+P3 owns the loop that calls `claim`, publishes over SSE, then marks the row.
+The worker starts `outbox::run_dispatcher`; `dispatch_once` claims a batch,
+sends each `DomainEvent` to the parking broadcast channel, and marks the row
+delivered. `fetch_after` supplies `Last-Event-ID` replay from the same table.
 
 ## 5. Preservation and non-goals
 
 - No Python, web, docs-site or Knowledge Base changes.
 - No new dependency, queue, broker topic, ClickHouse table or agent.
-- No dispatcher loop and no frontend in P2.
+- P2 itself did not add the dispatcher loop or frontend; P3 did, using this
+  contract and the existing SSE boundary.
 - No change to the reservation state machine, no-double-booking constraint or
   physical `slot_state.version` rule.
 - `parking.slot_event` remains the local physical/reservation log; physical
@@ -137,11 +140,11 @@ No API or worker loop is started in P2, so pending rows are expected.
 
 ```text
 Phase:   P2 — Reservation event contract
-Branch:  feat/parking-m9-observability-eval (existing working tree)
-Commit:  uncommitted
+Branch:  feat/parking-m9-observability-eval
+Commit:  committed; P3 dispatcher/SSE follow-on added on the same branch
 Changed:
   apps/hub/migrations/0009_outbox.sql                (new)
-  apps/hub/src/outbox.rs                             (new: append/claim/retry contract)
+  apps/hub/src/outbox.rs                             (new: append/claim/retry/dispatch contract)
   apps/hub/src/lib.rs                                (module)
   apps/hub/src/parking.rs                            (domain event alongside slot_event)
   apps/hub/src/actions.rs                            (action event trail)
@@ -172,14 +175,15 @@ Live smoke:
   core.outbox for that reservation                   parking.reservation.held
                                                      dispatched=null, status=HELD
 Known gaps:
-  - Outbox rows remain pending until P3 adds the dispatcher/SSE mapping.
-  - No browser stream event names or Last-Event-ID changes (P3).
+  - P3 wired the dispatcher and `/v1/parking/stream`; live fan-out assumes the
+    single-process `all` bin (ADR-0014). Split API/worker processes would need a
+    shared bus or polling fallback.
   - UUIDv7 and the final P4 event catalogue are not done.
   - No outbox retention job yet.
-Decisions needed:
-  - Confirm P2-D7 (defer dispatcher/SSE wiring to P3).
+Decisions confirmed:
+  - P2-D7 accepted: P3 owns dispatcher/SSE wiring.
 Next phase ready:
-  P3 only after P2 review. Do not resume M10 hardening yet.
+  P3 complete. P4 starts only after review. Do not resume M10 hardening yet.
 ```
 
 ## 8. Follow-on
@@ -187,6 +191,6 @@ Next phase ready:
 | Phase | Scope | Starts only after |
 |---|---|---|
 | **P2** | Reservation event contract | This document reviewed |
-| **P3** | User prototype: availability page, booking flow, reservation status, operator view, dispatcher/SSE wiring | P2 gate |
+| **P3** | User prototype: availability page, booking flow, reservation status, operator view, dispatcher/SSE wiring | Complete on the same branch |
 | **P4** | System design closure: final event catalogue, UUID strategy, auth/user model, invariants | P3 UI proves the flows |
 | **P5** | Resume M10 production hardening | P4 accepted |

@@ -3,7 +3,7 @@
  * ----------------------------------------
  * Purpose:    Slot availability for the selected lot and booking window.
  * Dependencies: @tanstack/react-query, client.ts, query-keys.ts
- * Scope:      Parking availability page.
+ * Scope:      Parking availability page; SSE invalidation plus polling fallback.
  */
 
 "use client";

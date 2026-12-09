@@ -26,6 +26,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/devices/{id}", get(routes::get_device))
         .route("/v1/devices/{id}/telemetry", get(routes::list_telemetry))
         .route("/v1/stream", get(sse::stream))
+        .route("/v1/parking/stream", get(sse::parking_stream))
         .route("/v1/stats", get(routes::stats))
         .route("/v1/parking/lots", get(parking::list_lots))
         .route("/v1/incidents", get(incidents::list))

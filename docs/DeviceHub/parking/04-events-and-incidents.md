@@ -37,7 +37,8 @@ topics in V1. Domain events are internal and transactional.
 
 Rules:
 
-- `event_id` is UUIDv7, stable across retries.
+- `event_id` is stable across retries. P2 uses the existing UUIDv4 convention;
+  UUIDv7 remains a P4 data-model cleanup.
 - `occurred_at` is event time; `recorded_at` is database time.
 - Consumers must ignore unknown fields.
 - Removing or re-typing a field requires `schema_version + 1`.
@@ -46,8 +47,9 @@ Rules:
   must never be accepted from a client, topic or model output.
 
 P2 writes the reservation and action events below to `core.outbox` in the same
-transaction as the state change. The dispatcher and browser SSE mapping are
-deferred to P3. See [P2](P2_RESERVATION_EVENT_CONTRACT.md).
+transaction as the state change. P3 adds the worker dispatcher and the
+`/v1/parking/stream` browser transport. See
+[P2](P2_RESERVATION_EVENT_CONTRACT.md) and [P3](P3_USER_PROTOTYPE.md).
 
 ## 3. Event catalog
 
@@ -185,11 +187,19 @@ Evidence is append-only. Telemetry evidence is copied or pinned before the 48 h 
 
 | Event | Payload |
 |---|---|
+| `reservation.updated` | full outbox envelope: `event_type`, `subject_id`, `payload` |
 | `slot.updated` | slot ID, physical, logical, version |
 | `incident.opened` | incident ID, type, severity |
 | `incident.updated` | status, resolution |
 | `investigation.progress` | stage, tool name, evidence count |
-| `action.updated` | action ID, status, decision |
+| `action.updated` | full outbox envelope: `event_type`, `subject_id`, `payload` |
+
+P3 wires `reservation.updated` and `action.updated` on the dedicated
+`/v1/parking/stream`, using `core.outbox.id` as the monotonic event id. The
+telemetry `/v1/stream` and its `device.state` cursor are unchanged. A cursor
+older than the replay window receives `resync`, which tells the client to
+refetch current state. `slot.updated`, incident frames and investigation frames
+remain future work.
 
 The browser reconnects with `Last-Event-ID`. No chain-of-thought or raw prompts are
 ever sent.

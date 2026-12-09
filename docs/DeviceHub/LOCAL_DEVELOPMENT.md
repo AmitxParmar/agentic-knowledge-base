@@ -248,6 +248,8 @@ The browser never talks to the hub directly. `EventSource` cannot send an
 forward the hub's status and body unchanged. `Last-Event-ID` is forwarded, so a
 reconnect replays the gap. Parking uses the same boundary through
 `app/api/parking/*`; approval routes attach `HUB_OPERATOR_TOKEN` server-side.
+Parking also proxies `/v1/parking/stream` at `/api/parking/stream`; the worker
+dispatches `core.outbox` rows and the stream replays by outbox id.
 
 ```bash
 # terminal 1 — hub (from the repo root; env from apps/hub/.env)
