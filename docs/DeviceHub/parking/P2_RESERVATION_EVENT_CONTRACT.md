@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Implemented and committed** — P3 dispatcher/domain SSE follow-on complete |
+| Status | **Implemented and committed** — P3 dispatcher/domain SSE follow-on complete; P4 closure recorded |
 | Parent | [Master phase plan](MASTER_PLAN.md) |
 | Track | Prototype completion, inserted before M10 production hardening |
 | Prerequisite | [P1](P1_RESERVATION_PROTOTYPE.md) gate |
@@ -178,12 +178,13 @@ Known gaps:
   - P3 wired the dispatcher and `/v1/parking/stream`; live fan-out assumes the
     single-process `all` bin (ADR-0014). Split API/worker processes would need a
     shared bus or polling fallback.
-  - UUIDv7 and the final P4 event catalogue are not done.
-  - No outbox retention job yet.
+  - UUIDv7 is intentionally deferred; the P4 closure keeps UUIDv4.
+  - No outbox retention job yet; P5 owns it.
 Decisions confirmed:
   - P2-D7 accepted: P3 owns dispatcher/SSE wiring.
 Next phase ready:
-  P3 complete. P4 starts only after review. Do not resume M10 hardening yet.
+  P3 complete. P4 is complete for review. P5 starts only after P4 acceptance;
+  do not resume M10 hardening yet.
 ```
 
 ## 8. Follow-on
@@ -192,5 +193,5 @@ Next phase ready:
 |---|---|---|
 | **P2** | Reservation event contract | This document reviewed |
 | **P3** | User prototype: availability page, booking flow, reservation status, operator view, dispatcher/SSE wiring | Complete on the same branch |
-| **P4** | System design closure: final event catalogue, UUID strategy, auth/user model, invariants | P3 UI proves the flows |
+| **P4** | System design closure: final event catalogue, UUID strategy, auth/user model, invariants — [P4 record](P4_SYSTEM_DESIGN_CLOSURE.md) | P3 UI proves the flows; complete for review |
 | **P5** | Resume M10 production hardening | P4 accepted |

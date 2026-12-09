@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review |
+| Status | P4 closure applied — awaiting acceptance |
 | Parent | [Parking README](README.md) |
 | Reuses | [DeviceHub DATA_MODEL](../DATA_MODEL.md) |
 | Rule | Extend `core.*`; add `parking.*`; never duplicate devices or telemetry |
@@ -11,7 +11,7 @@
 
 | Schema | Owner | Contents |
 |---|---|---|
-| `core.*` | Rust | tenant, user, device, telemetry, incident, command, audit, outbox |
+| `core.*` | Rust | tenant, device, telemetry, incident, command, audit, outbox (user target is post-P5) |
 | `parking.*` | Rust | lot, zone, slot, mapping, calibration, reservation, state, events |
 | `agent.*` | Python | runs, checkpoints, run events |
 | `docs.*` | Python | manuals, chunks, embeddings |
@@ -30,7 +30,7 @@ wrappers) and write only `agent.*` / `docs.*`.
 | `investigations` | `core.investigation` + `agent.run` |
 | `investigation_approvals` | `core.action_approval` |
 | `outbox_events` | `core.outbox` (one outbox) |
-| `users` | `core.app_user` + `core.membership` |
+| `users` | `core.app_user` + `core.membership` (target; post-P5) |
 | `parking_events` | `parking.slot_event` (domain transitions) |
 
 ## 3. New schema `parking`
@@ -109,7 +109,7 @@ create table parking.reservation (
   id uuid primary key,
   tenant_id uuid not null references core.tenant (id),
   slot_id uuid not null references parking.slot (id),
-  user_id uuid references core.app_user (id), -- null = walk-in / operator
+  user_id uuid,                               -- null = walk-in / operator; FK added with real auth (post-P5)
   status text not null check (status in
     ('HELD','CONFIRMED','CHECKED_IN','COMPLETED','EXPIRED','CANCELLED','NO_SHOW')),
   starts_at timestamptz not null,
@@ -228,29 +228,40 @@ reservation) are not device commands. Add a separate action table.
 create table core.action_request (
   id uuid primary key,
   tenant_id uuid not null references core.tenant (id),
-  incident_id uuid references core.incident (id),
-  type text not null,
-  target_type text not null check (target_type in ('slot','reservation','lot','device','incident')),
+  incident_id uuid references core.incident (id) on delete set null,
+  type text not null check (type in (
+    'BLOCK_SLOT', 'UNBLOCK_SLOT', 'ADJUST_RESERVATION',
+    'CREATE_MAINTENANCE_TICKET', 'NOTIFY_OPERATOR', 'REQUEST_SENSOR_CHECK'
+  )),
+  risk text not null check (risk in ('low','consequential')),
+  target_type text not null check (target_type in ('slot','device','lot','reservation','incident')),
   target_id uuid not null,
-  params jsonb not null default '{}',
-  risk text not null check (risk in ('risk_reducing','consequential')),
+  parameters jsonb not null default '{}',
+  rationale text not null,
+  requested_by_kind text not null check (requested_by_kind in ('agent','operator','admin')),
+  requested_by text not null,
   status text not null check (status in
     ('pending_approval','approved','executing','completed','failed','rejected','expired','cancelled')),
   idempotency_key text not null,
-  requested_by_kind text not null check (requested_by_kind in ('user','agent','rule','system')),
-  requested_by_id text not null,
   expires_at timestamptz not null,
+  result jsonb,
+  claimed_at timestamptz,
   created_at timestamptz not null default now(),
-  unique (tenant_id, idempotency_key)
+  updated_at timestamptz not null default now(),
+  unique (tenant_id, idempotency_key),
+  check (expires_at > created_at)
 );
 
 create table core.action_approval (
-  action_id uuid primary key references core.action_request (id),
+  id bigserial primary key,
+  action_id uuid not null unique references core.action_request (id) on delete cascade,
   tenant_id uuid not null references core.tenant (id),
   decision text not null check (decision in ('approved','rejected')),
-  decided_by uuid not null references core.app_user (id),
-  decided_at timestamptz not null default now(),
-  note text
+  approver_role text not null check (approver_role in ('operator','admin')),
+  approver_id text not null,
+  evidence_hash text,
+  note text,
+  at timestamptz not null default now()
 );
 ```
 
@@ -259,8 +270,13 @@ without a decision row.
 
 ### 4.4 Membership role
 
-The existing `core.membership` role check has `owner`, `admin`, `operator`, `viewer`.
+The target `core.membership` role check has `owner`, `admin`, `operator`, `viewer`.
 Parking adds `driver` for a user who can manage only their own reservations.
+
+P4 defers `core.app_user` and `core.membership` to the post-P5 auth phase. P5
+keeps ADR-0019 server-side role tokens, `parking.reservation.user_id` stays
+nullable, and `core.action_approval.approver_id` stays `text` so it can hold a
+demo principal id now and a user UUID string later.
 
 ```sql
 alter table core.membership
@@ -280,8 +296,10 @@ Reuse `core.outbox`. Parking domain events use `event_type` values such as
 No second outbox table.
 
 P2 implements the table and the atomic append/claim/retry contract in
-[P2](P2_RESERVATION_EVENT_CONTRACT.md). The dispatcher and browser stream are
-P3 work; the table's `next_attempt_at` is the dispatcher lease.
+[P2](P2_RESERVATION_EVENT_CONTRACT.md). P3 adds the worker dispatcher and
+`/v1/parking/stream`; the table's `next_attempt_at` is the dispatcher lease.
+P4 records the final envelope and delivery semantics in
+[P4](P4_SYSTEM_DESIGN_CLOSURE.md). Retention is still a P5 operational task.
 
 ## 5. Retention
 
@@ -299,17 +317,28 @@ evidence before the sweep. Evidence must never point at rows that will be delete
 
 ## 6. Migration order
 
-1. `0003_parking_schema.sql` — schema and tables.
-2. `0004_core_extensions.sql` — incident subject, evidence kinds, action tables.
-3. `0005_parking_rls.sql` — policies and roles.
-4. `0006_parking_seed.sql` — one lot, three bench slots, simulator slots.
+1. `0001_core.sql` — core schema, tenant, device, telemetry, audit.
+2. `0002_seed.sql` — one demo tenant and bench device.
+3. `0003_parking.sql` — parking schema, lot/zone/slot, reservations, bench seed.
+4. `0004_parking_events.sql` — physical slot state and append-only event log.
+5. `0005_incidents.sql` — incident and evidence tables in the relaxed shape.
+6. `0006_actions.sql` — action request, approval, and audit.
+7. `0007_action_attempts.sql` — stale-execution attempts.
+8. `0008_reservation_prototype.sql` — P1 read/update fields and vehicle plate.
+9. `0009_outbox.sql` — one transactional outbox for parking domain events.
 
 Each migration is additive and reversible where PostgreSQL allows. No table is
 dropped or renamed in V1.
 
 ## 7. Open questions
 
-- Should `subject_id` use a generated column or a join table per type?
 - Do we need slot geometry for the dashboard, or is a code label enough?
 - Is 365 days of `slot_event` safe on Neon's free tier at 200 slots?
 - Do virtual slots need a calibration row, or is null allowed?
+
+Closed in [P4](P4_SYSTEM_DESIGN_CLOSURE.md):
+
+- `subject_id` stays polymorphic with writer/test integrity; no generated column
+  or per-type join table in V1.
+- UUIDs stay UUIDv4; UUIDv7 is a post-P5 option.
+- `core.app_user` / `core.membership` are not created in P5.

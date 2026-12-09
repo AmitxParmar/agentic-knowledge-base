@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review |
+| Status | P4 closure applied — awaiting acceptance |
 | Parent | [Parking README](README.md) |
 | Depends | [Product scope](01-product-scope.md) |
 | Data | [Data model](03-data-model.md) |
@@ -33,7 +33,7 @@
 | **Occupancy** | physical state, slot events | `parking.slot_state`, `parking.slot_event` |
 | **Incident** | detection, lifecycle, evidence | `core.incident*` |
 | **Investigation** | agent runs, reports | `agent.*` |
-| **Actions** | action requests, approvals, execution | `core.action_request`, `core.approval` |
+| **Actions** | action requests, approvals, execution | `core.action_request`, `core.action_approval` |
 | **Devices** | device identity, telemetry | `core.device*` (existing) |
 
 Single-writer rule: each table has one owning context. Cross-context reads go through
@@ -61,8 +61,9 @@ erDiagram
   TENANT ||--o{ AUDIT_LOG : records
 ```
 
-`DEVICE`, `INCIDENT`, `INCIDENT_EVIDENCE`, `APPROVAL` and `AUDIT_LOG` already exist
-in the DeviceHub `core` schema. Parking extends them instead of duplicating them.
+`DEVICE`, `INCIDENT`, `INCIDENT_EVIDENCE`, `ACTION_APPROVAL` and `AUDIT_LOG`
+exist in the DeviceHub `core` schema. Parking extends them instead of duplicating
+them.
 
 ## 4. Entities
 
@@ -80,7 +81,7 @@ in the DeviceHub `core` schema. Parking extends them instead of duplicating them
 | `core.incident` | `id`, `subject_type`, `subject_id`, `rule_id`, `dedupe_key` | Extended for parking |
 | `core.incident_evidence` | `incident_id`, `kind`, `payload` | Append-only |
 | `core.action_request` | `id`, `type`, `target`, `risk`, `status` | New; see approval doc |
-| `core.approval` | `action_id`, `decision`, `decided_by` | Generalize or add `action_approval` |
+| `core.action_approval` | `action_id`, `decision`, `approver_role`, `approver_id` | One decision per action; `approver_id` stays text until real auth |
 
 ## 5. State machines
 
@@ -106,9 +107,16 @@ stateDiagram-v2
 Rules:
 
 - Hold default 10 minutes; configurable per lot.
-- Check-in allowed from `starts_at - 15 min` to `starts_at + 30 min`.
-- `NO_SHOW` only after grace; never automatic before check-in window closes.
-- A cancelled or expired reservation frees the slot immediately.
+- Check-in is allowed from `starts_at - 15 min` until `ends_at`, which is the
+  SQL guard used by the hub.
+- `NO_SHOW` is set by the worker after `starts_at + 15 min`; a confirmed
+  reservation never becomes a no-show before that grace.
+- Terminal states (`COMPLETED`, `EXPIRED`, `CANCELLED`, `NO_SHOW`) never
+  transition again.
+- Public cancel is limited to `HELD` and `CONFIRMED`; an approved
+  `ADJUST_RESERVATION` action may also cancel `CHECKED_IN`.
+- A cancelled or expired reservation frees the logical projection immediately;
+  physical occupancy remains whatever the sensor reports.
 
 ### 5.2 Slot physical state
 
@@ -148,6 +156,19 @@ stateDiagram-v2
 Logical states are derived from reservations and operator actions. They are **not**
 written by the agent.
 
+Priority is fixed and deterministic:
+
+1. slot lifecycle `blocked` → `BLOCKED`;
+2. slot lifecycle `maintenance` → `MAINTENANCE`;
+3. active `CHECKED_IN` → `OCCUPIED_LOGICAL`;
+4. active `CONFIRMED` → `CONFIRMED`;
+5. active, unexpired `HELD` → `HELD`;
+6. otherwise → `AVAILABLE`.
+
+`slot_state.version` is advanced only by physical sensor transitions, never by a
+reservation projection. `BLOCKED` or `MAINTENANCE` does not auto-cancel an active
+reservation; resolution is an operator decision or an approved action.
+
 ### 5.4 Incident lifecycle
 
 Use existing `core.incident.status` values:
@@ -168,7 +189,7 @@ a new `FALSE_POSITIVE` status. Keeps one status machine.
    (the bench Arduino provides `l`, `c`, `r`).
 4. **Physical and logical state are separate columns.** Disagreement is an incident, not a write.
 5. **Slot events are append-only.** No updates, no deletes.
-6. **Every tenant-owned row has `tenant_id`.** RLS enforced.
+6. **Every tenant-owned row has `tenant_id`.** RLS enforcement is the P5 gate.
 7. **All timestamps are UTC `timestamptz`.** Lot timezone is presentation and rules only.
 8. **A reservation never changes another reservation's row.** State changes are events.
 9. **The agent never writes slot or reservation state.** It reads and requests.
@@ -189,5 +210,11 @@ a new `FALSE_POSITIVE` status. Keeps one status machine.
 
 - Is one IR channel per slot reliable enough at bench scale? Bench test required.
 - Do virtual slots need a simulator identity or share the seed device?
-- Should `BLOCKED` free an active reservation automatically, or require operator resolution?
-- What is the V1 grace period for no-show?
+
+Closed in [P4](P4_SYSTEM_DESIGN_CLOSURE.md):
+
+- Check-in window: `starts_at - 15 min` to `ends_at`.
+- No-show grace: 15 minutes after `starts_at`.
+- `BLOCKED` does not auto-cancel a reservation; operator/action resolution.
+- Logical projection priority is lifecycle → checked-in → confirmed → held →
+  available.

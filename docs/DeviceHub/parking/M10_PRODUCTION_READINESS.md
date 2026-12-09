@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Started — thin local-Docker slice; hardening paused behind P1–P4, not full production hardening |
+| Status | Paused after P4 — thin local-Docker slice done; P5 hardening not started |
 | Date | 2026-11-29 |
 | Parent | [MASTER_PLAN](MASTER_PLAN.md) |
 | Prerequisites | M8 closed; M9 closed; no new host added |
@@ -56,9 +56,14 @@ Knowledge Base database.
 
 - Per-device production MQTT TLS, rotation, broker ACL hardening.
 - PostgreSQL RLS + cross-tenant test suite (ADR-0009).
-- Rate limits, secret store, CI/CD, security checklist, sequence diagrams, demo.
+- Rate limits, secret store, CI/CD, security checklist, demo.
 - Full production UI containerization.
 - Self-managed backups beyond documented `pg_dump`.
+- Real user authentication and `core.app_user` / `core.membership` (post-P5;
+  see [P4 §7](P4_SYSTEM_DESIGN_CLOSURE.md#7-tenant-user-and-authentication-model)).
+
+The P4 design record supplies the sequence diagrams and the invariants that M10
+previously listed as deferred. P5 still has to implement and verify them.
 
 ## 5. Verification
 
@@ -72,5 +77,6 @@ No secrets are committed. Demo-only tokens are explicitly named `*-change-me` or
 ## 6. Prototype-completion pause
 
 The local-Docker slice remains valid, but full M10 hardening is paused behind the
-[P1–P4 prototype track](P1_RESERVATION_PROTOTYPE.md). Resume the RLS, TLS/ACL,
-rate-limit, secret, CI/CD and backup checklist only after P4 is accepted.
+[P1–P4 prototype track](P1_RESERVATION_PROTOTYPE.md). P4 is complete for review
+and is design-only. Resume the RLS, TLS/ACL, rate-limit, secret, CI/CD and backup
+checklist as **P5** only after P4 is accepted.

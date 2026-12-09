@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review |
+| Status | P4 closure applied — awaiting acceptance |
 | Parent | [Parking README](README.md) |
 | Reuses | [DeviceHub EVENT_CONTRACTS](../EVENT_CONTRACTS.md) |
 | Rule | Deterministic rules open incidents; the LLM never does |
@@ -21,30 +21,35 @@ topics in V1. Domain events are internal and transactional.
 
 ```json
 {
-  "event_id": "0192f3c4-...",
+  "id": 42,
+  "event_id": "8f14e45f-ceea-467f-a8c2-0b1f3f9d4a11",
   "event_type": "parking.slot.occupied",
   "schema_version": 1,
-  "tenant_id": "0192f3c4-...",
+  "tenant_id": "0192a000-0000-7000-8000-000000000001",
   "occurred_at": "2026-11-23T10:15:02.481Z",
   "recorded_at": "2026-11-23T10:15:02.612Z",
   "producer": "hub-worker",
-  "correlation_id": "0192f3c4-...",
-  "causation_id": "0192f3c4-...",
-  "subject": { "type": "slot", "id": "0192f3c4-..." },
+  "correlation_id": "4c1f8d2e-6b0a-4f0e-9f32-7a4d2d2f1b77",
+  "causation_id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  "subject_type": "slot",
+  "subject_id": "0192b000-0000-7000-8000-000000000011",
   "payload": { "from": "FREE", "to": "OCCUPIED", "source": "sensor" }
 }
 ```
 
 Rules:
 
-- `event_id` is stable across retries. P2 uses the existing UUIDv4 convention;
-  UUIDv7 remains a P4 data-model cleanup.
+- `id` is the `core.outbox` cursor; `event_id` is stable across retries.
+- P4 keeps the existing UUIDv4 convention. UUIDv7 is a post-P5 ordering option,
+  not a P5 migration.
 - `occurred_at` is event time; `recorded_at` is database time.
 - Consumers must ignore unknown fields.
 - Removing or re-typing a field requires `schema_version + 1`.
 - MQTT payloads never carry `tenant_id`; it is derived from device identity.
 - Internal outbox events carry `tenant_id` for routing. It is set server-side and
   must never be accepted from a client, topic or model output.
+- The envelope uses typed `subject_type` / `subject_id` columns; there is no
+  nested `subject` object in `core.outbox`.
 
 P2 writes the reservation and action events below to `core.outbox` in the same
 transaction as the state change. P3 adds the worker dispatcher and the
@@ -74,6 +79,10 @@ transaction as the state change. P3 adds the worker dispatcher and the
 | `parking.action.cancelled` | actions | `action_id`, `status` |
 | `parking.action.expired` | actions | `action_id`, `status`, `reason` |
 | `parking.action.reclaimed` | actions | `action_id`, `status`, `previous_status` |
+
+P2/P3 implement the reservation and action rows in `core.outbox`. Slot events
+remain in `parking.slot_event`; incident and investigation rows are not outbox
+events yet. P4 deliberately does not add speculative event families.
 
 ## 4. Detection pipeline
 
@@ -149,6 +158,10 @@ where subject_id is null;
 
 Resolution is explicit: `fixed`, `false_positive`, `duplicate`, `accepted_risk`.
 
+P4 keeps V1 simple: the active-incident dedupe key is the only cooldown. There is
+no extra per-rule cooldown and no rule suppression. Revisit if flapping produces
+noise that the dedupe key cannot absorb.
+
 ## 7. Incident lifecycle
 
 ```text
@@ -216,5 +229,9 @@ ever sent.
 ## 11. Open questions
 
 - Is 30 s the right lateness window for the bench device?
-- Do we need per-rule cooldowns in addition to dedupe?
-- Should `SENSOR_FLAPPING` suppress `OCCUPANCY_MISMATCH` while active?
+
+Closed in [P4](P4_SYSTEM_DESIGN_CLOSURE.md):
+
+- No extra per-rule cooldown in V1; the active-incident dedupe key is enough.
+- `SENSOR_FLAPPING` does not suppress other rules in V1.
+- Slot and incident outbox events stay future work until a consumer needs them.

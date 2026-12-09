@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review |
+| Status | P4 closure applied — awaiting acceptance |
 | Parent | [Parking README](README.md) |
 | Decisions | [ADR-0009](../adr/0009-tenant-isolation-rls.md), [ADR-0005](../adr/0005-deterministic-safety-llm-requests-only.md) |
 | Rule | Tenant from the principal. Least privilege. No shared credentials |
@@ -31,14 +31,19 @@ Rules:
 
 | Principal | Method | TTL |
 |---|---|---|
-| User | JWT session (existing KB auth) | 15 min access / refresh |
+| User | JWT session (post-P5); P5 uses the server-side proxy demo token | 15 min access / refresh |
 | Device | MQTT username `d_<device_id>` + per-device secret | rotate 90 d |
 | Bridge | Device credential | rotate 90 d |
 | Agent run | per-run JWT | ≤ 15 min |
 | MCP server | service token | 24 h, rotated |
-| Operator action | user JWT + role check | 15 min |
+| Operator action | P5 demo token role check; user JWT + role check post-P5 | 15 min |
 
-### 2.1 Current gap (must fix before M4)
+P4 keeps the current ADR-0019 role-bearing demo tokens through P5. Real user
+sessions, the KB JWT bridge and `core.app_user` / `core.membership` are post-P5.
+P5 hardens the boundary around the demo tokens instead of pretending they are
+user authentication.
+
+### 2.1 Current gap (must fix in P5)
 
 The deployed bridge currently publishes with the shared `hub` user. That is a
 **temporary demo credential**, not a device identity.
@@ -64,7 +69,8 @@ Required:
 
 Rules:
 
-- Roles come from `core.membership`, not from request bodies.
+- Target: roles come from `core.membership`, not from request bodies. P5 uses
+  ADR-0019 role-bearing tokens until real user auth lands.
 - A driver sees only their own reservations.
 - An operator sees only their tenant's lots.
 - An agent sees only the incident's evidence window.
@@ -78,6 +84,11 @@ Rules:
 - Background workers use an explicit, audited role.
 - Cross-tenant tests run in CI.
 - No tenant in MQTT topics or payloads; it is derived from device identity.
+
+P5 is the RLS implementation phase. The tenant is resolved from the principal or
+deployment configuration, never from a request body, and the single seeded tenant
+is enough for the demo. The target `core.app_user` / `core.membership` tables are
+not created until the post-P5 auth phase.
 
 ## 5. Secrets
 
@@ -159,6 +170,14 @@ Audit is append-only and tenant-scoped.
 
 ## 10. Open questions
 
+Resolved in [P4](P4_SYSTEM_DESIGN_CLOSURE.md):
+
 - Do we adopt the existing KB JWT directly or a separate parking audience?
+  **Not in P5.** The KB token has no parking role and uses a separate workspace
+  namespace; real user auth is post-P5.
 - Where do we store device secrets: DB hash + KMS, or broker-only?
-- Do we need per-tenant encryption keys in V1? (Probably no.)
+  **Database hash plus broker sync in P5.** KMS-managed keys are post-P5.
+- Do we need per-tenant encryption keys in V1? **No.**
+
+Remaining post-P5 questions are tracked in
+[P4 §12](P4_SYSTEM_DESIGN_CLOSURE.md#12-open-questions-remaining).

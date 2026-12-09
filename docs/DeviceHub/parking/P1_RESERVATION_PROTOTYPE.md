@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Implemented** — gates pass, not committed; P2 recorded separately |
+| Status | **Implemented and committed** — gates pass; P2 recorded separately |
 | Parent | [Master phase plan](MASTER_PLAN.md) |
 | Track | Prototype completion, inserted before M10 production hardening |
 | Scope | Reservation reads, stable response shape, self-declared vehicle, past-time guard, logical slot projection, atomic reservation/slot events |
@@ -247,7 +247,7 @@ Live smoke:
 Known gaps:
   - No web UI or Next proxy routes (P3).
   - core.outbox contract is P2; dispatcher/SSE remains P3.
-  - user_id remains a caller-supplied placeholder; no app_user/login (P4/M10).
+  - user_id remains a caller-supplied placeholder; no app_user/login (post-P5; see P4).
   - Logical projection is coarse/current, not a per-window availability answer.
   - PARK-001/PARK-002 still unimplemented.
   - ADJUST_RESERVATION remains cancellation-only in P1.
@@ -265,5 +265,5 @@ Next phase ready:
 | **P1** | Reservation prototype core | This document reviewed |
 | **P2** | Reservation event contract: `core.outbox`, `parking.reservation.*`, `parking.action.decided`, dispatcher/SSE decision | P1 gate |
 | **P3** | User prototype: parking availability page, hold/confirm/cancel flow, reservation status, operator incident/approval view | P2 contract stable |
-| **P4** | System design closure: state diagrams, event catalog, tenant/user/auth model, invariants, sequence diagrams | P3 UI proves the flows |
+| **P4** | System design closure: state diagrams, event catalog, tenant/user/auth model, invariants, sequence diagrams — [P4 record](P4_SYSTEM_DESIGN_CLOSURE.md) | P3 UI proves the flows; complete for review |
 | **P5** | Resume M10 production hardening | P4 accepted |

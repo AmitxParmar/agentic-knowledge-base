@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Complete** — UI, outbox dispatcher and domain SSE wired and verified |
+| Status | **Complete** — UI, outbox dispatcher and domain SSE wired and verified; P4 closure recorded |
 | Parent | [Parking README](README.md) |
 | Preceded by | [P1 reservation core](P1_RESERVATION_PROTOTYPE.md), [P2 event contract](P2_RESERVATION_EVENT_CONTRACT.md) |
-| Next | [P4 system design closure](MASTER_PLAN.md#9-prototype-completion-track-inserted-before-m10-hardening) |
+| Next | [P4 system design closure](P4_SYSTEM_DESIGN_CLOSURE.md) |
 | Rule | Next.js owns presentation · Rust owns booking, state and approval truth |
 
 ## 1. Scope delivered
@@ -34,7 +34,7 @@ Knowledge Base routes are unchanged.
 | **P3-D4** | Reservation actions are limited to the status page's legal transitions | The hub still validates every transition; the UI is not the authority |
 | **P3-D5** | The operator UI cannot create actions | Agent proposals arrive through the existing action API; the operator only decides |
 | **P3-D6** | Prototype freshness uses domain SSE plus TanStack Query polling | SSE invalidates query caches immediately; polling remains the fallback for reconnects and split-process deployments |
-| **P3-D7** | No user authentication or tenant selector in P3 | P1 deliberately kept `user_id` optional; auth and RLS remain P4/P5 work |
+| **P3-D7** | No user authentication or tenant selector in P3 | P1 deliberately kept `user_id` optional; P4 records the auth boundary and RLS remains P5 work |
 | **P3-D8** | No new database migration in P3 | P3 reads and writes only the P1/P2 schema |
 | **P3-D9** | Dedicated `/v1/parking/stream` uses `core.outbox.id` as its cursor | Telemetry `/v1/stream` keeps its existing `core.telemetry_event.id` cursor and `device.state` contract unchanged |
 
@@ -107,8 +107,9 @@ views still work and approval/resolution mutations fail closed with a clear
   exists. The UI does not fabricate one.
 - Live domain fan-out assumes the single-process `all` binary (ADR-0014). In a
   split API/worker deployment, the API process does not share the worker's
-  broadcast channel; polling and cursor replay still cover state, and a shared
-  bus is P4 work.
+  broadcast channel; polling and cursor replay still cover state. P4 accepts the
+  single-process `all` deployment for now and leaves a shared bus as post-P5
+  work.
 
 ## 6. Verification performed
 
@@ -133,4 +134,4 @@ compilation, not visual correctness.
 P3 is additive. No existing Knowledge Base route, DeviceHub route, P1/P2 Rust
 behaviour, migration or document was removed or rewritten. The existing
 `/v1/stream` telemetry cursor and `device.state` frames are unchanged. M10
-hardening remains paused until P4 and P5 are reviewed.
+hardening remains paused; P4 is complete for review and P5 has not started.

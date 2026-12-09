@@ -5,7 +5,7 @@ It is a new product line, not a feature toggle inside the bench-robot demo.
 
 | | |
 |---|---|
-| Status | Prototype P1–P3 complete; M10 hardening paused until P4/P5 |
+| Status | Prototype P1–P4 complete for review; P5 / M10 hardening not started |
 | Parent | [DeviceHub AI](../README.md) |
 | Domain | Parking reservations, slot occupancy, incidents, agentic investigation |
 | Reuses | Rust hub, MQTT ingest, Neon Postgres, SSE, Next.js dashboard, Python KB/RAG |
@@ -80,6 +80,7 @@ flowchart LR
 | P1 | [Reservation prototype core](P1_RESERVATION_PROTOTYPE.md) | Prototype-completion phase inserted before M10 hardening |
 | P2 | [Reservation event contract](P2_RESERVATION_EVENT_CONTRACT.md) | Outbox, domain events, claim/retry contract |
 | P3 | [User prototype](P3_USER_PROTOTYPE.md) | Availability, booking, reservation status, operator incidents/approvals |
+| P4 | [System design closure](P4_SYSTEM_DESIGN_CLOSURE.md) | Final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams |
 
 ## 5. Milestones
 
@@ -98,10 +99,11 @@ to avoid the phase-number collision.
 | M7 | Approval + controlled actions |
 | M8 | Durable workflows (implemented, manual gates pending) |
 | M9 | Observability and evaluation ([implemented, thin](M9_OBSERVABILITY_EVAL.md)) |
-| M10 | Production readiness and portfolio (hardening paused behind P1–P4) |
+| M10 | Production readiness and portfolio (hardening resumes as P5 after P4 acceptance) |
 | P1 | Reservation prototype core (implemented) |
 | P2 | Reservation event contract (implemented) |
 | P3 | User prototype (complete: UI, dispatcher and domain SSE) |
+| P4 | System design closure (complete for review; design only) |
 
 ## 6. Non-negotiables
 
