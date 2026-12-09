@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | P4 closure applied — awaiting acceptance |
+| Status | P4 accepted; P5 RLS and tenant context implemented |
 | Parent | [Parking README](README.md) |
 | Reuses | [DeviceHub DATA_MODEL](../DATA_MODEL.md) |
 | Rule | Extend `core.*`; add `parking.*`; never duplicate devices or telemetry |
@@ -300,6 +300,15 @@ P2 implements the table and the atomic append/claim/retry contract in
 `/v1/parking/stream`; the table's `next_attempt_at` is the dispatcher lease.
 P4 records the final envelope and delivery semantics in
 [P4](P4_SYSTEM_DESIGN_CLOSURE.md). Retention is still a P5 operational task.
+
+### 4.6 Tenant isolation
+
+P5 enables and forces RLS on every `core.*` and `parking.*` tenant table. Each
+policy compares the row's `tenant_id` (or `core.tenant.id`) with
+`core.current_tenant_id()`, which reads `app.tenant_id` from deployment
+configuration. `core.dead_letter` gained a tenant column because even
+"unknown device" operational rows belong to one deployment tenant. See
+[10-security-and-tenancy](10-security-and-tenancy.md#4-tenant-isolation-p5-implemented).
 
 ## 5. Retention
 

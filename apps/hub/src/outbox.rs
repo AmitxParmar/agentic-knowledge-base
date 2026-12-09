@@ -112,6 +112,14 @@ pub struct DispatchReport {
     pub failed: usize,
 }
 
+/// Current undispatched work, used by the worker's lag log.
+#[derive(Debug, Clone, Copy, FromRow)]
+pub struct LagSnapshot {
+    pub pending: i64,
+    pub retrying: i64,
+    pub oldest_recorded_at: Option<DateTime<Utc>>,
+}
+
 /// Browser event name for a domain event type.
 ///
 /// The outbox keeps the precise `parking.*` type; the stream uses the small,
@@ -246,6 +254,34 @@ pub async fn fetch_after(
     .bind(limit)
     .fetch_all(db)
     .await
+}
+
+/// Pending and retrying rows. The oldest timestamp is the replay backlog age.
+pub async fn lag(db: &PgPool) -> Result<LagSnapshot, sqlx::Error> {
+    sqlx::query_as::<_, LagSnapshot>(
+        "select
+             count(*) filter (where dispatched_at is null) as pending,
+             count(*) filter (where dispatched_at is null and attempts > 0) as retrying,
+             min(recorded_at) filter (where dispatched_at is null) as oldest_recorded_at
+         from core.outbox",
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// Drop delivered rows older than the retention window. Undispatched rows are
+/// never deleted, regardless of age, so a backed-up consumer keeps its backlog.
+pub async fn prune_dispatched(db: &PgPool, retention_hours: i64) -> Result<u64, sqlx::Error> {
+    let hours = retention_hours.clamp(1, 24 * 365) as i32;
+    sqlx::query(
+        "delete from core.outbox
+         where dispatched_at is not null
+           and dispatched_at < now() - make_interval(hours => $1)",
+    )
+    .bind(hours)
+    .execute(db)
+    .await
+    .map(|result| result.rows_affected())
 }
 
 /// Claim one batch, publish each row to the in-process parking stream, then

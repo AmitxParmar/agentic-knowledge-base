@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | P1–P4 complete for review; P5 / M10 not started |
+| Status | P1–P4 accepted; P5 / M10 in progress — RLS and outbox guardrails implemented |
 | Parent | [Parking README](README.md) |
 | Operating plan | [MASTER_PLAN](MASTER_PLAN.md) |
 | Rule | Finish one milestone end to end before starting the next |
@@ -24,17 +24,18 @@ phase-number collision in the original plan.
 | **M7** | Approval and actions | Action catalog, decision API, audit (UI deferred) | No action executes without a decision row |
 | **M8** | Durability | Queue, checkpoints, leases, resume | Done: kill/restart and approval-restart gates passed |
 | **M9** | Observability and eval | Langfuse spans, run metrics, 50 scenarios | Done: live p95 29.537 s; 50 scenarios pass |
-| **M10** | Production readiness | Security, CI/CD, docs, demo | **Started** — local-Docker slice; hardening resumes as P5 after P4 acceptance |
+| **M10** | Production readiness | Security, CI/CD, docs, demo | **In progress** — local-Docker slice; P5 RLS and outbox guardrails implemented |
 | **P1** | Reservation prototype core | Read APIs, logical slot projection, atomic reservation event | Implemented — gates pass; see [P1 record](P1_RESERVATION_PROTOTYPE.md) |
 | **P2** | Reservation event contract | `core.outbox`, reservation/action events, claim/retry | Implemented — gates pass; see [P2 record](P2_RESERVATION_EVENT_CONTRACT.md) |
 | **P3** | User prototype | Availability, booking, reservation status, operator incidents/approvals | Complete — UI, dispatcher/domain SSE and live smoke pass; see [P3 record](P3_USER_PROTOTYPE.md) |
-| **P4** | System design closure | Final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams | Complete for review — design only; see [P4 record](P4_SYSTEM_DESIGN_CLOSURE.md) |
+| **P4** | System design closure | Final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams | Accepted — design only; see [P4 record](P4_SYSTEM_DESIGN_CLOSURE.md) |
+| **P5** | Production hardening | RLS, production MQTT, rate limits, secrets, CI/CD, backup verification | In progress — RLS, tenant context and outbox guardrails implemented; see [M10 record](M10_PRODUCTION_READINESS.md) |
 
 ## 2. Gates
 
 | Gate | Blocks | Evidence required |
 |---|---|---|
-| **G1 Data** | M2 | Migration review, RLS test, no duplicate tables — **RLS not implemented (M10); waived in writing for M2/M3** |
+| **G1 Data** | M2 | Migration review, RLS test, no duplicate tables — **RLS implemented in P5; cross-tenant test passes** |
 | **G2 Concurrency** | M3 | Exclusion constraint test under load |
 | **G3 Determinism** | M5 | Rules fire without LLM; replay is stable |
 | **G4 Tool safety** | M6 | MCP tools are read-only; scoped token test |
@@ -197,7 +198,8 @@ M0–M10.
 | **P5** | Resume M10 production hardening |
 
 P1, P2 and P3 are implemented. P3 is verified by typecheck, lint, production
-build, Rust DB gates, and a live dispatcher/SSE smoke. P4 is complete for review:
-it reconciles the state machine, event envelope, tenant/user/auth model,
-invariants and sequence diagrams with the code. P5 starts only after P4 is
-accepted. M10 hardening stays paused until P5.
+build, Rust DB gates, and a live dispatcher/SSE smoke. P4 is accepted and
+reconciles the state machine, event envelope, tenant/user/auth model,
+invariants and sequence diagrams with the code. P5 started after explicit user
+authorization ("continue hardening"); the RLS, tenant-context and outbox-
+guardrail slices are implemented. Remaining P5 work is tracked in the [M10 record](M10_PRODUCTION_READINESS.md).

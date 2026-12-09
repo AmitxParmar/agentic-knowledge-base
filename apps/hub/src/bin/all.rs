@@ -14,8 +14,8 @@ async fn main() -> anyhow::Result<()> {
     telemetry::init("devicehub_hub::all");
 
     let settings = Arc::new(Settings::from_env()?);
+    db::migrate_for(&settings).await?;
     let pool = db::connect(&settings).await?;
-    db::migrate(&pool).await?;
 
     let (events, _) = broadcast::channel(1024);
     let (domain_events, _) = broadcast::channel(1024);

@@ -378,7 +378,7 @@ pub async fn create(
         .expires_in_seconds
         .unwrap_or(DEFAULT_TTL_SECONDS)
         .clamp(60, MAX_TTL_SECONDS);
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
 
     let tenant_id = target_tenant(&mut tx, spec.target_type, req.target_id)
         .await?
@@ -481,7 +481,7 @@ pub async fn decide(
         return Err(ActionError::NotAllowed);
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
 
     // One row, locked: two operators deciding at once cannot both win.
     let action = sqlx::query_as::<_, ActionRequest>(&format!(
@@ -712,7 +712,7 @@ pub async fn execute(pool: &PgPool, id: Uuid) -> Result<ExecuteOutcome, ActionEr
         kind: "system",
         id: "executor",
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
 
     let claimed = sqlx::query_as::<_, ActionRequest>(&format!(
         "update core.action_request
@@ -887,7 +887,7 @@ pub async fn cancel(
     actor: Actor<'_>,
     id: Uuid,
 ) -> Result<CancelOutcome, ActionError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
     let action = sqlx::query_as::<_, ActionRequest>(&format!(
         "select {ACTION_COLUMNS} from core.action_request where id = $1 for update"
     ))
@@ -940,7 +940,7 @@ pub async fn reclaim_stale(
     actor: Actor<'_>,
 ) -> Result<Vec<ActionRequest>, ActionError> {
     let cutoff = Utc::now() - older_than;
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
     let rows = sqlx::query_as::<_, ActionRequest>(&format!(
         "update core.action_request
          set status = 'approved', claimed_at = null, attempts = attempts + 1, updated_at = now()

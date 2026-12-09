@@ -134,7 +134,7 @@ impl Ingestor {
 
         let target = if obs.occupied { "OCCUPIED" } else { "FREE" };
 
-        let mut tx = db.begin().await?;
+        let mut tx = crate::db::begin(db).await?;
 
         sqlx::query(
             "insert into parking.slot_state (slot_id, tenant_id) values ($1, $2)

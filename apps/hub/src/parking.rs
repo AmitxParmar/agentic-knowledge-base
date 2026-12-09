@@ -226,7 +226,7 @@ pub async fn hold(db: &PgPool, req: &HoldRequest) -> Result<HoldOutcome, sqlx::E
          returning {RESERVATION_COLUMNS}"
     );
 
-    let mut tx = db.begin().await?;
+    let mut tx = crate::db::begin(db).await?;
     let attempt = sqlx::query_as::<_, Reservation>(&sql)
         .bind(Uuid::new_v4())
         .bind(tenant)
@@ -300,7 +300,7 @@ pub async fn transition(
         ),
     };
 
-    let mut tx = db.begin().await?;
+    let mut tx = crate::db::begin(db).await?;
     let mut query = sqlx::query_as::<_, Reservation>(&sql).bind(id);
     if matches!(action, Action::CheckIn) {
         query = query.bind(CHECK_IN_WINDOW_MINUTES as i32);
@@ -578,7 +578,7 @@ async fn project_reservation(
 /// Worker sweep: expire stale holds and mark missed arrivals. Returns
 /// `(holds_expired, no_shows)`.
 pub async fn expire(db: &PgPool) -> Result<(u64, u64), sqlx::Error> {
-    let mut tx = db.begin().await?;
+    let mut tx = crate::db::begin(db).await?;
 
     let expired = sqlx::query_as::<_, Reservation>(&format!(
         "update parking.reservation

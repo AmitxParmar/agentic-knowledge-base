@@ -21,6 +21,7 @@ use crate::state::{DeviceStateEvent, Stats};
 const BROKER_RETRY_DELAY: Duration = Duration::from_secs(2);
 const HEARTBEAT_SWEEP: Duration = Duration::from_secs(5);
 const RETENTION_SWEEP: Duration = Duration::from_secs(3600);
+const OUTBOX_LAG_SWEEP: Duration = Duration::from_secs(60);
 
 pub async fn run(
     settings: Settings,
@@ -87,6 +88,7 @@ async fn ingest_loop(
                             db,
                             events,
                             stats,
+                            settings.tenant_id,
                             &publish.topic,
                             device_id,
                             &publish.payload,
@@ -101,6 +103,7 @@ async fn ingest_loop(
                             db,
                             events,
                             stats,
+                            settings.tenant_id,
                             &publish.topic,
                             device_id,
                             &publish.payload,
@@ -133,6 +136,7 @@ async fn handle_telemetry(
     db: &PgPool,
     events: &broadcast::Sender<DeviceStateEvent>,
     stats: &Stats,
+    deployment_tenant: Uuid,
     topic: &str,
     topic_device: Uuid,
     raw: &[u8],
@@ -140,12 +144,21 @@ async fn handle_telemetry(
     let telemetry = match parse_telemetry(topic_device, raw) {
         Ok(telemetry) => telemetry,
         Err(reject) => {
-            dead_letter(db, stats, topic, Some(topic_device), reject, raw).await;
+            dead_letter(
+                db,
+                stats,
+                deployment_tenant,
+                topic,
+                Some(topic_device),
+                reject,
+                raw,
+            )
+            .await;
             return Ok(());
         }
     };
 
-    let tenant_id =
+    let device_tenant =
         match sqlx::query_scalar::<_, Uuid>("select tenant_id from core.device where id = $1")
             .bind(topic_device)
             .fetch_optional(db)
@@ -156,6 +169,7 @@ async fn handle_telemetry(
                 dead_letter(
                     db,
                     stats,
+                    deployment_tenant,
                     topic,
                     Some(topic_device),
                     Reject::new("unknown_device", "device id is not registered"),
@@ -194,7 +208,7 @@ async fn handle_telemetry(
         returning id
         "#,
     )
-    .bind(tenant_id)
+    .bind(device_tenant)
     .bind(topic_device)
     .bind(telemetry.boot_id)
     .bind(i64::from(telemetry.seq))
@@ -248,7 +262,7 @@ async fn handle_telemetry(
         "#,
     )
     .bind(topic_device)
-    .bind(tenant_id)
+    .bind(device_tenant)
     .bind(telemetry.boot_id)
     .bind(i64::from(telemetry.seq))
     .bind(ts)
@@ -272,6 +286,7 @@ async fn handle_status(
     db: &PgPool,
     events: &broadcast::Sender<DeviceStateEvent>,
     stats: &Stats,
+    deployment_tenant: Uuid,
     topic: &str,
     topic_device: Uuid,
     raw: &[u8],
@@ -279,7 +294,16 @@ async fn handle_status(
     let status = match parse_status(raw) {
         Ok(status) => status,
         Err(reject) => {
-            dead_letter(db, stats, topic, Some(topic_device), reject, raw).await;
+            dead_letter(
+                db,
+                stats,
+                deployment_tenant,
+                topic,
+                Some(topic_device),
+                reject,
+                raw,
+            )
+            .await;
             return Ok(());
         }
     };
@@ -300,6 +324,7 @@ async fn handle_status(
         dead_letter(
             db,
             stats,
+            deployment_tenant,
             topic,
             Some(topic_device),
             Reject::new("unknown_device", "device id is not registered"),
@@ -330,6 +355,7 @@ async fn handle_status(
 async fn dead_letter(
     db: &PgPool,
     stats: &Stats,
+    tenant_id: Uuid,
     topic: &str,
     device_id: Option<Uuid>,
     reject: Reject,
@@ -340,10 +366,11 @@ async fn dead_letter(
 
     if let Err(err) = sqlx::query(
         r#"
-        insert into core.dead_letter (source, topic, device_id, reason, raw)
-        values ($1,$2,$3,$4,$5)
+        insert into core.dead_letter (tenant_id, source, topic, device_id, reason, raw)
+        values ($1,$2,$3,$4,$5,$6)
         "#,
     )
+    .bind(tenant_id)
     .bind("mqtt")
     .bind(topic)
     .bind(device_id)
@@ -359,8 +386,10 @@ async fn dead_letter(
 async fn sweep_loop(settings: Settings, db: PgPool, events: broadcast::Sender<DeviceStateEvent>) {
     let mut heartbeat = tokio::time::interval(HEARTBEAT_SWEEP);
     let mut retention = tokio::time::interval(RETENTION_SWEEP);
-    // Both intervals tick once immediately; retention should not run on boot.
+    let mut outbox_lag = tokio::time::interval(OUTBOX_LAG_SWEEP);
+    // Intervals tick once immediately; retention and lag should not run on boot.
     retention.tick().await;
+    outbox_lag.tick().await;
 
     loop {
         tokio::select! {
@@ -387,6 +416,33 @@ async fn sweep_loop(settings: Settings, db: PgPool, events: broadcast::Sender<De
                     Err(err) => tracing::error!(%err, "incident sweep failed"),
                 }
             }
+            _ = outbox_lag.tick() => {
+                match crate::outbox::lag(&db).await {
+                    Ok(lag) if lag.pending > 0 => {
+                        let oldest_age_secs = lag
+                            .oldest_recorded_at
+                            .map(|oldest| Utc::now().signed_duration_since(oldest).num_seconds())
+                            .unwrap_or(0);
+                        if oldest_age_secs >= settings.outbox_lag_warn_seconds {
+                            tracing::warn!(
+                                pending = lag.pending,
+                                retrying = lag.retrying,
+                                oldest_age_secs,
+                                "outbox lag"
+                            );
+                        } else {
+                            tracing::info!(
+                                pending = lag.pending,
+                                retrying = lag.retrying,
+                                oldest_age_secs,
+                                "outbox lag"
+                            );
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(%err, "outbox lag check failed"),
+                }
+            }
             _ = retention.tick() => {
                 match sqlx::query(
                     "delete from core.telemetry_event where ingested_at < now() - make_interval(hours => $1)",
@@ -397,6 +453,13 @@ async fn sweep_loop(settings: Settings, db: PgPool, events: broadcast::Sender<De
                 {
                     Ok(result) => tracing::info!(deleted = result.rows_affected(), "retention sweep"),
                     Err(err) => tracing::error!(%err, "retention sweep failed"),
+                }
+                match crate::outbox::prune_dispatched(&db, settings.outbox_retention_hours).await {
+                    Ok(deleted) if deleted > 0 => {
+                        tracing::info!(deleted, "outbox retention sweep");
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(%err, "outbox retention sweep failed"),
                 }
             }
         }

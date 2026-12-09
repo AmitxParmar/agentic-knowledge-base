@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | P4 closure applied — awaiting acceptance |
+| Status | P4 closure accepted; P5 RLS slice implemented |
 | Parent | [Parking README](README.md) |
 | Decisions | [ADR-0009](../adr/0009-tenant-isolation-rls.md), [ADR-0005](../adr/0005-deterministic-safety-llm-requests-only.md) |
 | Rule | Tenant from the principal. Least privilege. No shared credentials |
@@ -76,19 +76,27 @@ Rules:
 - An agent sees only the incident's evidence window.
 - The UI hides actions; the API enforces them.
 
-## 4. Tenant isolation
+## 4. Tenant isolation (P5 implemented)
 
-- `tenant_id` on every tenant-owned row.
-- RLS policy: `tenant_id = current_setting('app.tenant_id')::uuid`.
-- Each request transaction runs `SET LOCAL app.tenant_id`.
-- Background workers use an explicit, audited role.
-- Cross-tenant tests run in CI.
-- No tenant in MQTT topics or payloads; it is derived from device identity.
+- `tenant_id` on every tenant-owned row, including `core.dead_letter`.
+- RLS policy: `tenant_id = core.current_tenant_id()`, where the function reads
+  `current_setting('app.tenant_id', true)`.
+- RLS is enabled and **forced** on all 19 `core.*` / `parking.*` tables.
+- The deployment tenant comes from `HUB_TENANT_ID` (default: the seeded demo
+  tenant). It is never accepted from a request body, MQTT topic or model output.
+- Every runtime connection sets `app.tenant_id`; every hub write transaction
+  copies it into `SET LOCAL` before touching tenant data.
+- The runtime role is a non-`BYPASSRLS` application role. Local Compose creates
+  `devicehub_app`; migrations run separately through the owner URL.
+- Cross-tenant tests create a second tenant and prove reads, writes, outbox
+  claims and replay fail closed with SQLSTATE `42501` where applicable.
+- Background workers use the same deployment-tenant pool; they do not receive a
+  browser token or an unset tenant.
 
-P5 is the RLS implementation phase. The tenant is resolved from the principal or
-deployment configuration, never from a request body, and the single seeded tenant
-is enough for the demo. The target `core.app_user` / `core.membership` tables are
-not created until the post-P5 auth phase.
+A superuser connection bypasses RLS even with `FORCE ROW LEVEL SECURITY`.
+Production, Compose and the test suite therefore use the application role. The
+remaining post-P5 step is real user principal → tenant resolution; the current
+single-tenant process configuration is the supported P5 boundary.
 
 ## 5. Secrets
 

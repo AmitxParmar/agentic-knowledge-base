@@ -5,7 +5,7 @@ It is a new product line, not a feature toggle inside the bench-robot demo.
 
 | | |
 |---|---|
-| Status | Prototype P1–P4 complete for review; P5 / M10 hardening not started |
+| Status | P1–P4 accepted; P5 / M10 hardening in progress — RLS and outbox guardrails implemented |
 | Parent | [DeviceHub AI](../README.md) |
 | Domain | Parking reservations, slot occupancy, incidents, agentic investigation |
 | Reuses | Rust hub, MQTT ingest, Neon Postgres, SSE, Next.js dashboard, Python KB/RAG |

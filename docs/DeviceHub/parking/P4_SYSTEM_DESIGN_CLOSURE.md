@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Complete for review** — design only; P5 not started |
+| Status | **Accepted** — P5 RLS slice started 2026-12-09 |
 | Parent | [Master phase plan](MASTER_PLAN.md) |
 | Preceded by | [P1](P1_RESERVATION_PROTOTYPE.md), [P2](P2_RESERVATION_EVENT_CONTRACT.md), [P3](P3_USER_PROTOTYPE.md) |
-| Next | [P5 / M10 hardening](M10_PRODUCTION_READINESS.md), only after user acceptance |
+| Next | [P5 / M10 hardening](M10_PRODUCTION_READINESS.md) — RLS slice implemented |
 | Rule | Code and migrations are the source of truth; this document closes the open design questions around them |
 
 ## 0. Why this phase exists
@@ -43,7 +43,8 @@ Out of scope:
 - application code, SQL migrations, RLS policies, rate-limit middleware, auth
   implementation, MQTT TLS/ACL work, ClickHouse, hardware, or new UI;
 - new agents, new parking product features, or new event types;
-- accepting P4 on the user's behalf. P5 starts only after review.
+- accepting P4 on the user's behalf. P5 started only after the user authorized
+  continuation ("continue hardening", 2026-12-09).
 
 ## 2. Decisions taken
 
@@ -484,7 +485,7 @@ P5 must not do:
 P5 exit gate:
 
 1. RLS enabled and tested on every tenant table; cross-tenant reads, writes and
-   streams fail closed.
+   streams fail closed. — **Implemented 2026-12-09**
 2. No endpoint accepts `tenant_id` from a request body, topic or model output.
 3. Rate limits return the documented error and are covered by tests.
 4. MQTT production credentials are per device; the shared `hub` user is gone.
@@ -493,7 +494,8 @@ P5 exit gate:
 7. P1–P3 reservation, outbox, SSE and UI smoke checks still pass.
 8. CI is green and the known limits are documented.
 
-P5 starts only after P4 is accepted. This record does not start it.
+P4 was accepted by explicit user authorization. P5 has started; this record
+remains design-only and does not contain the implementation.
 
 ## 11. Reconciliation findings
 

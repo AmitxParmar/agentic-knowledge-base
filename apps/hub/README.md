@@ -42,7 +42,7 @@ All `/v1/*` routes require `Authorization: Bearer $HUB_API_TOKEN`.
 | `GET /v1/devices/{id}` | One device |
 | `GET /v1/devices/{id}/telemetry?limit=&from=&to=` | Bounded history, newest first |
 | `GET /v1/stream` | SSE `device.state`; send `Last-Event-ID` to resume |
-| `GET /v1/stats` | accepted / duplicates / gaps / dead letters |
+| `GET /v1/stats` | accepted / duplicates / gaps / dead letters, plus outbox pending / retrying / oldest age |
 
 ## Publish a test frame
 

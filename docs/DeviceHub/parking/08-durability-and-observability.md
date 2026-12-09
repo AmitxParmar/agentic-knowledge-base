@@ -131,7 +131,7 @@ Propagate `traceparent` from the outbox event into the agent run and action requ
 | `llm_tokens_total` | counter by model, direction |
 | `action_pending_total` | gauge |
 | `action_decision_seconds` | histogram |
-| `outbox_lag_seconds` | gauge |
+| `outbox_lag_seconds` | gauge — P5 exposes it as `outbox.oldest_age_seconds` on `/v1/stats` and logs a warning at `OUTBOX_LAG_WARN_SECONDS` |
 
 ### 8.3 Langfuse
 

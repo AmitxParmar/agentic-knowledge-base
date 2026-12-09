@@ -1,6 +1,6 @@
-//! Read endpoints. All queries are tenant-agnostic in Phase 2 because there
-//! is exactly one seeded tenant; the columns are already tenant-scoped so the
-//! next phase does not need a migration.
+//! Read endpoints. P5 is still one deployment tenant, but every query runs on
+//! a pool whose connection carries `app.tenant_id`, so the PostgreSQL RLS
+//! policies filter rows even when a handler does not spell out `tenant_id`.
 
 use axum::{
     extract::{Path, Query, State},
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::state::AppState;
+use crate::{outbox, state::AppState};
 
 const DEFAULT_LIMIT: i64 = 200;
 const MAX_LIMIT: i64 = 500;
@@ -178,19 +178,36 @@ pub async fn list_telemetry(
     }
 }
 
-pub async fn stats(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn stats(State(state): State<AppState>) -> axum::response::Response {
     let snapshot = state.stats.snapshot();
+    let lag = match outbox::lag(&state.db).await {
+        Ok(lag) => lag,
+        Err(err) => return internal_error(err),
+    };
+    let oldest_age_seconds = lag
+        .oldest_recorded_at
+        .map(|oldest| Utc::now().signed_duration_since(oldest).num_seconds())
+        .unwrap_or(0);
+
     (
         StatusCode::OK,
         Json(serde_json::json!({
             "counters": snapshot,
+            "outbox": {
+                "pending": lag.pending,
+                "retrying": lag.retrying,
+                "oldest_age_seconds": oldest_age_seconds,
+            },
             "limits": {
                 "telemetry_payload_bytes": MAX_TELEMETRY_BYTES,
                 "heartbeat_timeout_secs": state.settings.heartbeat_timeout_secs,
                 "telemetry_retention_hours": state.settings.telemetry_retention_hours,
+                "outbox_retention_hours": state.settings.outbox_retention_hours,
+                "outbox_lag_warn_seconds": state.settings.outbox_lag_warn_seconds,
             }
         })),
     )
+        .into_response()
 }
 
 fn not_found(code: &str) -> axum::response::Response {

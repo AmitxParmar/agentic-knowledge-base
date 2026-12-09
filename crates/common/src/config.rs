@@ -6,6 +6,13 @@
 use std::net::SocketAddr;
 
 use thiserror::Error;
+use uuid::Uuid;
+
+/// Seeded demo tenant from `apps/hub/migrations/0002_seed.sql`.
+///
+/// P5 is still single-tenant. The value is deployment configuration, never a
+/// request field, and must be set explicitly outside the demo stack.
+pub const DEFAULT_TENANT_ID: &str = "0192a000-0000-7000-8000-000000000001";
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ConfigError {
@@ -20,7 +27,19 @@ pub enum ConfigError {
 pub struct Settings {
     /// DeviceHub database. Deliberately *not* `DATABASE_URL`, which the
     /// Knowledge Base API already owns in its own service.
+    ///
+    /// The runtime role should be a non-`BYPASSRLS` application role. The
+    /// migrations can use `migration_database_url` instead when that differs.
     pub database_url: String,
+    /// Optional owner URL used only for SQLx migrations. When unset, migrations
+    /// run on `database_url`. Keeping this separate lets the hub query as a
+    /// restricted role while an owner applies schema changes.
+    pub migration_database_url: Option<String>,
+    /// Deployment tenant for the single-tenant P5 slice. It is set on every
+    /// database connection as `app.tenant_id` and is never accepted from a
+    /// request body, MQTT topic or model output.
+    pub tenant_id: Uuid,
+
     /// Bearer token for `/v1/*`. Demo-only; see `SECURITY.md` for the real design.
     /// Presenting it makes the caller an `agent`: read plus action *requests*.
     pub api_token: String,
@@ -45,6 +64,10 @@ pub struct Settings {
     pub heartbeat_timeout_secs: i64,
     /// Telemetry history retention. Neon's free tier cannot hold much more.
     pub telemetry_retention_hours: i32,
+    /// Delivered outbox rows older than this are pruned by the worker.
+    pub outbox_retention_hours: i64,
+    /// Warn when the oldest undispatched outbox row is older than this.
+    pub outbox_lag_warn_seconds: i64,
 }
 
 impl Settings {
@@ -61,6 +84,8 @@ impl Settings {
         F: Fn(&str) -> Option<String>,
     {
         let database_url = required(&get, "HUB_DATABASE_URL")?;
+        let migration_database_url = optional(&get, "HUB_MIGRATION_DATABASE_URL");
+        let tenant_id = parse_uuid_or(&get, "HUB_TENANT_ID", DEFAULT_TENANT_ID)?;
         let api_token = required(&get, "HUB_API_TOKEN")?;
         let operator_token = optional(&get, "HUB_OPERATOR_TOKEN");
         let admin_token = optional(&get, "HUB_ADMIN_TOKEN");
@@ -87,6 +112,8 @@ impl Settings {
 
         Ok(Self {
             database_url,
+            migration_database_url,
+            tenant_id,
             api_token,
             operator_token,
             admin_token,
@@ -107,6 +134,10 @@ impl Settings {
                 .to_string(),
             heartbeat_timeout_secs: parse_or(&get, "HEARTBEAT_TIMEOUT_SECS", 15)?,
             telemetry_retention_hours: parse_or(&get, "TELEMETRY_RETENTION_HOURS", 48)?,
+            outbox_retention_hours: parse_or(&get, "OUTBOX_RETENTION_HOURS", 168i64)?
+                .clamp(1, 24 * 365),
+            outbox_lag_warn_seconds: parse_or(&get, "OUTBOX_LAG_WARN_SECONDS", 60i64)?
+                .clamp(5, 3600),
         })
     }
 }
@@ -141,6 +172,17 @@ where
     }
 }
 
+fn parse_uuid_or<F>(get: &F, key: &'static str, default: &str) -> Result<Uuid, ConfigError>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let raw = optional(get, key).unwrap_or_else(|| default.to_string());
+    Uuid::parse_str(&raw).map_err(|_| ConfigError::Invalid {
+        name: key,
+        value: raw,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,7 +210,51 @@ mod tests {
         assert_eq!(s.db_max_connections, 5);
         assert_eq!(s.heartbeat_timeout_secs, 15);
         assert_eq!(s.telemetry_retention_hours, 48);
+        assert_eq!(s.outbox_retention_hours, 168);
+        assert_eq!(s.outbox_lag_warn_seconds, 60);
         assert_eq!(s.cors_origins, vec!["http://localhost:3000"]);
+        assert_eq!(s.tenant_id, Uuid::parse_str(DEFAULT_TENANT_ID).unwrap());
+        assert!(s.migration_database_url.is_none());
+    }
+
+    #[test]
+    fn reads_migration_url_and_tenant_override() {
+        let s = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            (
+                "HUB_MIGRATION_DATABASE_URL",
+                "postgres://owner@localhost/dh",
+            ),
+            ("HUB_API_TOKEN", "token"),
+            ("HUB_TENANT_ID", "0192a000-0000-7000-8000-000000000099"),
+        ])
+        .expect("valid settings");
+
+        assert_eq!(
+            s.migration_database_url.as_deref(),
+            Some("postgres://owner@localhost/dh")
+        );
+        assert_eq!(
+            s.tenant_id,
+            Uuid::parse_str("0192a000-0000-7000-8000-000000000099").unwrap()
+        );
+    }
+
+    #[test]
+    fn rejects_bad_tenant_id() {
+        let err = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "token"),
+            ("HUB_TENANT_ID", "not-a-uuid"),
+        ])
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ConfigError::Invalid {
+                name: "HUB_TENANT_ID",
+                value: "not-a-uuid".into()
+            }
+        );
     }
 
     #[test]
@@ -210,6 +296,29 @@ mod tests {
             s.cors_origins,
             vec!["https://a.example", "https://b.example"]
         );
+    }
+
+    #[test]
+    fn reads_and_bounds_outbox_settings() {
+        let s = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "token"),
+            ("OUTBOX_RETENTION_HOURS", "24"),
+            ("OUTBOX_LAG_WARN_SECONDS", "10"),
+        ])
+        .expect("valid settings");
+        assert_eq!(s.outbox_retention_hours, 24);
+        assert_eq!(s.outbox_lag_warn_seconds, 10);
+
+        let clamped = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "token"),
+            ("OUTBOX_RETENTION_HOURS", "0"),
+            ("OUTBOX_LAG_WARN_SECONDS", "0"),
+        ])
+        .expect("valid settings");
+        assert_eq!(clamped.outbox_retention_hours, 1);
+        assert_eq!(clamped.outbox_lag_warn_seconds, 5);
     }
 
     #[test]

@@ -77,7 +77,11 @@ contain demo-only placeholders, never real secrets.
 | `MQTT_HOST` / `MQTT_PORT` | `mosquitto` / `1883` | hub-worker | Local Compose uses `mosquitto`; host-run uses `127.0.0.1`; TLS uses port `8883` |
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | `hub` / `…` | hub-worker | Service ACL; generated locally by `mosquitto-init` |
 | `MQTT_TLS` | `false` | hub-worker | `true` for cloud brokers on `8883` |
-| `HUB_DATABASE_URL` | `postgres://postgres:postgres@postgres:5432/research_workspace` | hub | Rust `core`/`parking` DB |
+| `HUB_DATABASE_URL` | `postgres://devicehub_app:devicehub_app_change_me@postgres:5432/research_workspace` (Compose) | hub | Rust `core`/`parking` DB. Compose uses the non-`BYPASSRLS` `devicehub_app` role; host-run `.env.example` still shows the local `postgres` owner for convenience |
+| `HUB_MIGRATION_DATABASE_URL` | `postgres://postgres:postgres@postgres:5432/research_workspace` | hub | Optional owner URL used only for migrations; Compose sets it separately from the runtime role |
+| `HUB_TENANT_ID` | `0192a000-0000-7000-8000-000000000001` | hub | Deployment tenant for the single-tenant P5 slice; defaults to the seeded demo tenant and is never taken from a request |
+| `OUTBOX_RETENTION_HOURS` | `168` | hub | Delivered outbox rows older than this are pruned; undispatched rows are kept |
+| `OUTBOX_LAG_WARN_SECONDS` | `60` | hub | Warn when the oldest undispatched outbox row is older than this |
 | `HUB_API_TOKEN` | `dev-hub-agent-token` | hub, api, web | Same bearer token for `/v1/*` |
 | `HUB_OPERATOR_TOKEN` | `dev-hub-operator-token` | hub, web | Approver role for action decisions and incident resolution; never expose to the browser |
 | `JWT_SIGNING_KEY` | random 32+ bytes | api | Rotate via `kid` |

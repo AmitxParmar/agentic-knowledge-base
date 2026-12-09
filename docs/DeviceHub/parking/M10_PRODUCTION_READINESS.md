@@ -2,17 +2,17 @@
 
 | | |
 |---|---|
-| Status | Paused after P4 — thin local-Docker slice done; P5 hardening not started |
-| Date | 2026-11-29 |
+| Status | P5 in progress — RLS, tenant context and outbox guardrails implemented; remaining hardening listed below |
+| Date | 2026-11-29 (P5 slice 2026-12-09) |
 | Parent | [MASTER_PLAN](MASTER_PLAN.md) |
-| Prerequisites | M8 closed; M9 closed; no new host added |
+| Prerequisites | M8 closed; M9 closed; P1–P4 closed; no new host added |
 
 ## 1. Decisions made first
 
 | # | Decision | Choice | Consequence |
 |---|---|---|---|
 | D1 | Always-on host | **No new cloud host.** Local Docker Compose backend for cloning/development; existing cloud paths stay intact. | Nothing new to provision. Production hosting remains outside this slice. |
-| D2 | Tenant model | **Single seeded tenant** + identity-derived `tenant_id` per ADR-0009. | Matches current data. No true multi-tenant promise in M10. RLS/cross-tenant tests remain M10 work, not implemented here. |
+| D2 | Tenant model | **Single seeded tenant** + identity-derived `tenant_id` per ADR-0009. | P5 now implements RLS with a non-`BYPASSRLS` runtime role and a cross-tenant test. No true multi-tenant product promise. |
 | D3 | Backup/restore | **Local Postgres volume + `pg_dump`/`pg_restore`; Neon PITR for existing cloud.** No self-managed backup service. | Document restore; verify on a scratch DB before any destructive restore. |
 
 ## 2. What this slice implements (no app refactor)
@@ -52,10 +52,31 @@ For Neon, use its managed point-in-time restore, then verify `alembic current`
 and `sqlx::migrate!` head. `migrate-reset` must never point at the existing
 Knowledge Base database.
 
-## 4. Still deferred in M10 (not done in this slice)
+## 4. P5 RLS, tenant-context and outbox-retention slice (implemented 2026-12-09)
+
+P4 was accepted by the user's instruction to continue hardening. This P5 slice
+implements the tenant boundary and the first outbox operational guardrails:
+
+| Change | Location |
+|---|---|
+| RLS enabled and forced on all 19 tenant tables, plus `core.current_tenant_id()` | `apps/hub/migrations/0010_tenant_rls.sql` |
+| `tenant_id` added to `core.dead_letter`; worker dead letters are tenant-scoped | migration + `apps/hub/src/worker/mod.rs` |
+| Deployment tenant `HUB_TENANT_ID` (defaults to the seeded demo tenant) | `crates/common/src/config.rs` |
+| Every runtime connection sets `app.tenant_id`; every hub write transaction copies it into `SET LOCAL` | `apps/hub/src/db.rs`, callers in `parking`, `actions`, `parking_events` |
+| Optional owner-only `HUB_MIGRATION_DATABASE_URL`; runtime role is non-`BYPASSRLS` | `apps/hub/src/db.rs`, binaries, Compose |
+| Local `devicehub_app` role created by `postgres-init` and granted only the DML it needs | `deploy/postgres/devicehub-app.sql`, `deploy/compose.dev.yaml` |
+| Cross-tenant reads, writes, outbox claims and replay fail closed | `apps/hub/tests/rls.rs` |
+| Delivered outbox rows are pruned after `OUTBOX_RETENTION_HOURS` (168 h default); undispatched rows are never pruned | `outbox::prune_dispatched`, worker retention sweep |
+| Outbox lag is logged every 60 s; warning when the oldest undispatched row exceeds `OUTBOX_LAG_WARN_SECONDS` (60 s default) | `outbox::lag`, worker sweep |
+
+The tenant is deployment configuration, never a request body, topic or model
+output. The runtime role does not own the schema and has no `BYPASSRLS`; the
+migration role is separate in local Compose. A superuser connection still
+bypasses RLS, so production and tests must use the application role.
+
+## 5. Still deferred in M10 (not done in this slice)
 
 - Per-device production MQTT TLS, rotation, broker ACL hardening.
-- PostgreSQL RLS + cross-tenant test suite (ADR-0009).
 - Rate limits, secret store, CI/CD, security checklist, demo.
 - Full production UI containerization.
 - Self-managed backups beyond documented `pg_dump`.
@@ -65,18 +86,26 @@ Knowledge Base database.
 The P4 design record supplies the sequence diagrams and the invariants that M10
 previously listed as deferred. P5 still has to implement and verify them.
 
-## 5. Verification
+## 6. Verification
 
-- `docker compose -f deploy/compose.dev.yaml config --quiet` (to run after edits).
+- `docker compose -f deploy/compose.dev.yaml config --quiet`.
 - `docker compose -f deploy/compose.dev.yaml up --build`.
-- Existing checks from M8/M9 remain green; this slice adds no app code.
+- `TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/<scratch> \
+  cargo test -p devicehub-hub --tests -- --test-threads=1`
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `curl -H "Authorization: Bearer $HUB_API_TOKEN" http://localhost:8080/v1/stats`
+  returns the in-process counters plus the `outbox` pending / retrying / oldest-age block.
+- Existing checks from M8/M9 remain green. The RLS test creates a disposable
+  non-`BYPASSRLS` role, seeds a second tenant, and proves cross-tenant reads,
+  writes and outbox claims/replay fail closed. The outbox test covers lag and
+  delivered-row pruning.
 
 No secrets are committed. Demo-only tokens are explicitly named `*-change-me` or
 `dev-*` and are not suitable off localhost.
 
-## 6. Prototype-completion pause
+## 7. Prototype-completion record
 
-The local-Docker slice remains valid, but full M10 hardening is paused behind the
-[P1–P4 prototype track](P1_RESERVATION_PROTOTYPE.md). P4 is complete for review
-and is design-only. Resume the RLS, TLS/ACL, rate-limit, secret, CI/CD and backup
-checklist as **P5** only after P4 is accepted.
+The [P1–P4 prototype track](P1_RESERVATION_PROTOTYPE.md) is complete. P4 was
+design-only; P5 resumes the RLS, TLS/ACL, rate-limit, secret, CI/CD and backup
+checklist. The remaining P5 work is tracked in §5.

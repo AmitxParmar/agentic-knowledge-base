@@ -40,6 +40,24 @@ services:
       timeout: 5s
       retries: 20
 
+  # Local-only runtime role. It has no BYPASSRLS, so the P5 policies apply to
+  # the hub. The hub still runs migrations through the postgres owner URL.
+  postgres-init:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: postgres
+    volumes:
+      - ./postgres/devicehub-app.sql:/devicehub-app.sql:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        psql -h postgres -U postgres -d research_workspace \
+          -v ON_ERROR_STOP=1 -f /devicehub-app.sql
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -91,10 +109,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
       mosquitto:
         condition: service_started
     environment:
-      HUB_DATABASE_URL: postgres://postgres:postgres@postgres:5432/research_workspace
+      HUB_DATABASE_URL: postgres://devicehub_app:devicehub_app_change_me@postgres:5432/research_workspace
+      HUB_MIGRATION_DATABASE_URL: postgres://postgres:postgres@postgres:5432/research_workspace
+      HUB_TENANT_ID: ${HUB_TENANT_ID:-0192a000-0000-7000-8000-000000000001}
       HUB_API_TOKEN: ${HUB_API_TOKEN:-dev-hub-agent-token}
       HUB_OPERATOR_TOKEN: ${HUB_OPERATOR_TOKEN:-dev-hub-operator-token}
       HUB_BIND_HOST: 0.0.0.0
@@ -106,6 +128,8 @@ services:
       MQTT_USERNAME: hub
       MQTT_PASSWORD: ${HUB_MQTT_PASSWORD:-hubpass}
       MQTT_TOPIC_PREFIX: dh/v1
+      OUTBOX_RETENTION_HOURS: ${OUTBOX_RETENTION_HOURS:-168}
+      OUTBOX_LAG_WARN_SECONDS: ${OUTBOX_LAG_WARN_SECONDS:-60}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "8080:8080"

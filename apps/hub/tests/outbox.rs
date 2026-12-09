@@ -126,6 +126,11 @@ async fn outbox_claim_and_dispatch_contract() {
     .expect("append second event");
     tx.commit().await.expect("commit second event");
 
+    let lag = outbox::lag(&pool).await.expect("lag before dispatch");
+    assert_eq!(lag.pending, 1);
+    assert_eq!(lag.retrying, 0);
+    assert!(lag.oldest_recorded_at.is_some());
+
     let (domain_events, mut receiver) = broadcast::channel(8);
     let report = outbox::dispatch_once(&pool, &domain_events, 10, 5)
         .await
@@ -153,6 +158,36 @@ async fn outbox_claim_and_dispatch_contract() {
         .await
         .expect("post-dispatch claim")
         .is_empty());
+
+    let lag = outbox::lag(&pool).await.expect("lag after dispatch");
+    assert_eq!(lag.pending, 0);
+    assert_eq!(lag.retrying, 0);
+    assert!(lag.oldest_recorded_at.is_none());
+
+    // Delivered rows are pruned; the newer delivered row stays.
+    sqlx::query(
+        "update core.outbox set dispatched_at = now() - interval '200 hours' where id = $1",
+    )
+    .bind(retried[0].id)
+    .execute(&pool)
+    .await
+    .expect("age delivered row");
+    let deleted = outbox::prune_dispatched(&pool, 168)
+        .await
+        .expect("prune delivered rows");
+    assert_eq!(deleted, 1);
+    let old_rows: i64 = sqlx::query_scalar("select count(*) from core.outbox where id = $1")
+        .bind(retried[0].id)
+        .fetch_one(&pool)
+        .await
+        .expect("count pruned row");
+    assert_eq!(old_rows, 0);
+    let fresh_rows: i64 = sqlx::query_scalar("select count(*) from core.outbox where id = $1")
+        .bind(published.id)
+        .fetch_one(&pool)
+        .await
+        .expect("count fresh row");
+    assert_eq!(fresh_rows, 1);
 
     for statement in RESET {
         let _ = sqlx::query(statement).execute(&pool).await;
