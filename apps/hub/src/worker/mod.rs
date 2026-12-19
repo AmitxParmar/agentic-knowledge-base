@@ -6,22 +6,44 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
-use devicehub_common::wire::{clamp_ts, parse_status, parse_telemetry, Reject};
+use chrono::{DateTime, Utc};
+use devicehub_common::wire::{clamp_ts, parse_status, parse_telemetry, Reject, TelemetryV1};
 use devicehub_common::Settings;
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS, Transport};
 use serde_json::json;
 use sqlx::PgPool;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use crate::outbox::{self, DomainEvent};
+use crate::parking_events::{observations_from_telemetry, Ingestor};
 use crate::state::{DeviceStateEvent, Stats};
 
 const BROKER_RETRY_DELAY: Duration = Duration::from_secs(2);
 const HEARTBEAT_SWEEP: Duration = Duration::from_secs(5);
 const RETENTION_SWEEP: Duration = Duration::from_secs(3600);
 const OUTBOX_LAG_SWEEP: Duration = Duration::from_secs(60);
+/// Bounded queue between the MQTT poll loop and the single ingest writer.
+/// A full queue makes the loop await, which pauses polling and applies TCP
+/// backpressure to the broker instead of buffering without limit.
+const INGEST_QUEUE_CAPACITY: usize = 256;
+/// Upper bound on one ingest job (parse + DB writes + occupancy). A slow job
+/// is abandoned so the writer cannot stall the queue forever.
+const INGEST_JOB_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// One parsed-topic message waiting for the ingest writer.
+enum IngestJob {
+    Telemetry {
+        topic: String,
+        device_id: Uuid,
+        payload: Vec<u8>,
+    },
+    Status {
+        topic: String,
+        device_id: Uuid,
+        payload: Vec<u8>,
+    },
+}
 
 pub async fn run(
     settings: Settings,
@@ -32,7 +54,8 @@ pub async fn run(
 ) -> anyhow::Result<()> {
     let sweeper = tokio::spawn(sweep_loop(settings.clone(), db.clone(), events.clone()));
     let dispatcher = tokio::spawn(outbox::run_dispatcher(db.clone(), domain_events));
-    let result = ingest_loop(&settings, &db, &events, &stats).await;
+    let ingestor = Arc::new(Ingestor::new());
+    let result = ingest_loop(&settings, &db, &events, Arc::clone(&stats), ingestor).await;
     dispatcher.abort();
     sweeper.abort();
     result
@@ -42,7 +65,8 @@ async fn ingest_loop(
     settings: &Settings,
     db: &PgPool,
     events: &broadcast::Sender<DeviceStateEvent>,
-    stats: &Stats,
+    stats: Arc<Stats>,
+    ingestor: Arc<Ingestor>,
 ) -> anyhow::Result<()> {
     let mut options = MqttOptions::new(
         settings.mqtt_client_id.clone(),
@@ -63,6 +87,16 @@ async fn ingest_loop(
     let telemetry_topic = format!("{}/d/+/telemetry", settings.mqtt_topic_prefix);
     let status_topic = format!("{}/d/+/status", settings.mqtt_topic_prefix);
 
+    let (job_tx, job_rx) = mpsc::channel::<IngestJob>(INGEST_QUEUE_CAPACITY);
+    let writer = tokio::spawn(run_ingest_writer(
+        settings.tenant_id,
+        db.clone(),
+        events.clone(),
+        Arc::clone(&stats),
+        ingestor,
+        job_rx,
+    ));
+
     tracing::info!(
         host = %settings.mqtt_host,
         port = settings.mqtt_port,
@@ -82,39 +116,35 @@ async fn ingest_loop(
                 }
             }
             Ok(Event::Incoming(Packet::Publish(publish))) => {
-                match parse_topic(&settings.mqtt_topic_prefix, &publish.topic) {
-                    Some((device_id, "telemetry")) => {
-                        if let Err(err) = handle_telemetry(
-                            db,
-                            events,
-                            stats,
-                            settings.tenant_id,
-                            &publish.topic,
-                            device_id,
-                            &publish.payload,
-                        )
-                        .await
-                        {
-                            tracing::error!(%err, %device_id, "telemetry handling failed");
-                        }
+                // Parsing the topic is cheap; validation and DB writes happen
+                // in the single writer behind the bounded queue.
+                let job = match parse_topic(&settings.mqtt_topic_prefix, &publish.topic) {
+                    Some((device_id, "telemetry")) => Some(IngestJob::Telemetry {
+                        topic: publish.topic.clone(),
+                        device_id,
+                        payload: publish.payload.to_vec(),
+                    }),
+                    Some((device_id, "status")) => Some(IngestJob::Status {
+                        topic: publish.topic.clone(),
+                        device_id,
+                        payload: publish.payload.to_vec(),
+                    }),
+                    Some((_, other)) => {
+                        tracing::debug!(kind = other, "ignoring topic");
+                        None
                     }
-                    Some((device_id, "status")) => {
-                        if let Err(err) = handle_status(
-                            db,
-                            events,
-                            stats,
-                            settings.tenant_id,
-                            &publish.topic,
-                            device_id,
-                            &publish.payload,
-                        )
-                        .await
-                        {
-                            tracing::error!(%err, %device_id, "status handling failed");
-                        }
+                    None => {
+                        tracing::debug!(topic = %publish.topic, "ignoring unparsed topic");
+                        None
                     }
-                    Some((_, other)) => tracing::debug!(kind = other, "ignoring topic"),
-                    None => tracing::debug!(topic = %publish.topic, "ignoring unparsed topic"),
+                };
+                if let Some(job) = job {
+                    stats.incr_queue();
+                    if job_tx.send(job).await.is_err() {
+                        stats.decr_queue();
+                        writer.abort();
+                        anyhow::bail!("ingest writer stopped");
+                    }
                 }
             }
             Ok(_) => {}
@@ -126,16 +156,83 @@ async fn ingest_loop(
     }
 }
 
+async fn run_ingest_writer(
+    deployment_tenant: Uuid,
+    db: PgPool,
+    events: broadcast::Sender<DeviceStateEvent>,
+    stats: Arc<Stats>,
+    ingestor: Arc<Ingestor>,
+    mut jobs: mpsc::Receiver<IngestJob>,
+) {
+    while let Some(job) = jobs.recv().await {
+        stats.decr_queue();
+        let handled = tokio::time::timeout(INGEST_JOB_TIMEOUT, async {
+            match job {
+                IngestJob::Telemetry {
+                    topic,
+                    device_id,
+                    payload,
+                } => {
+                    handle_telemetry(
+                        &db,
+                        &events,
+                        &stats,
+                        &ingestor,
+                        deployment_tenant,
+                        &topic,
+                        device_id,
+                        &payload,
+                    )
+                    .await
+                }
+                IngestJob::Status {
+                    topic,
+                    device_id,
+                    payload,
+                } => {
+                    handle_status(
+                        &db,
+                        &events,
+                        &stats,
+                        deployment_tenant,
+                        &topic,
+                        device_id,
+                        &payload,
+                    )
+                    .await
+                }
+            }
+        })
+        .await;
+
+        match handled {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => tracing::error!(%err, "ingest job failed"),
+            Err(_) => {
+                stats.incr_ingest_timeout();
+                tracing::error!(
+                    timeout_secs = INGEST_JOB_TIMEOUT.as_secs(),
+                    "ingest job timed out"
+                );
+            }
+        }
+    }
+}
+
 fn parse_topic<'a>(prefix: &str, topic: &'a str) -> Option<(Uuid, &'a str)> {
     let rest = topic.strip_prefix(prefix)?.strip_prefix("/d/")?;
     let (id, kind) = rest.split_once('/')?;
     Some((Uuid::parse_str(id).ok()?, kind))
 }
 
+// The pipeline handles are passed explicitly; grouping them in a struct would
+// only rename the same eight parameters.
+#[allow(clippy::too_many_arguments)]
 async fn handle_telemetry(
     db: &PgPool,
     events: &broadcast::Sender<DeviceStateEvent>,
     stats: &Stats,
+    ingestor: &Ingestor,
     deployment_tenant: Uuid,
     topic: &str,
     topic_device: Uuid,
@@ -279,6 +376,46 @@ async fn handle_telemetry(
         payload,
     });
 
+    if let Err(err) = drive_occupancy(db, ingestor, topic_device, &telemetry, ts).await {
+        tracing::warn!(%err, %topic_device, "occupancy ingest failed");
+    }
+
+    Ok(())
+}
+
+/// Feed one accepted telemetry frame into the occupancy engine for each
+/// calibrated channel of the device. Uncalibrated sensors (`occupied_below`
+/// null) are skipped: thresholds and direction are `[HW-TBD]` until measured
+/// on the bench, so unmeasured hardware cannot move slot state.
+async fn drive_occupancy(
+    db: &PgPool,
+    ingestor: &Ingestor,
+    device_id: Uuid,
+    telemetry: &TelemetryV1,
+    occurred_at: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    if telemetry.line.is_none() {
+        return Ok(());
+    }
+
+    let mappings = sqlx::query_as::<_, (String, i32)>(
+        "select channel, occupied_below from parking.slot_sensor
+         where device_id = $1 and occupied_below is not null",
+    )
+    .bind(device_id)
+    .fetch_all(db)
+    .await?;
+
+    for observation in observations_from_telemetry(telemetry, occurred_at, &mappings) {
+        if let Err(err) = ingestor.ingest(db, &observation).await {
+            tracing::warn!(
+                %err,
+                %device_id,
+                channel = %observation.channel,
+                "occupancy ingest failed"
+            );
+        }
+    }
     Ok(())
 }
 

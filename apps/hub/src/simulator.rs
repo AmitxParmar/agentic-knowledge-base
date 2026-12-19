@@ -43,6 +43,9 @@ pub struct Report {
     pub free: i64,
     /// Slots that never produced enough consistent frames to leave `UNKNOWN`.
     pub unknown: i64,
+    /// Mean and worst per-frame ingest time, measured in-process.
+    pub ingest_avg_ms: f64,
+    pub ingest_max_ms: f64,
 }
 
 pub struct Fleet {
@@ -205,6 +208,9 @@ impl Fleet {
         }
 
         self.counts(db, &mut report).await?;
+        let metrics = self.ingestor.metrics();
+        report.ingest_avg_ms = metrics.avg_millis;
+        report.ingest_max_ms = metrics.max_millis;
         Ok(report)
     }
 

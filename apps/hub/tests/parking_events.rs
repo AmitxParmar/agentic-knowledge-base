@@ -86,13 +86,31 @@ async fn sequence_debounces_into_one_event(pool: &PgPool, ingestor: &Ingestor) {
             .expect("f2"),
         Outcome::Debouncing { samples: 2 }
     ));
+    let third = frame("l", true, 3);
+    let third_at = third.occurred_at;
     assert!(matches!(
-        ingestor.ingest(pool, &frame("l", true, 3)).await.expect("f3"),
+        ingestor.ingest(pool, &third).await.expect("f3"),
         Outcome::Transitioned { to, version: 1, .. } if to == "OCCUPIED"
     ));
 
     assert_eq!(physical(pool, "l").await, "OCCUPIED");
     assert_eq!(events_for(pool, "l").await, 1);
+
+    // The state row now carries the sensor timestamp, so the next frame can be
+    // judged stale without scanning the event log.
+    let last_sensor: Option<chrono::DateTime<Utc>> = sqlx::query_scalar(
+        "select st.last_sensor_event_at from parking.slot_state st
+         join parking.slot_sensor s on s.slot_id = st.slot_id
+         where s.device_id = $1 and s.channel = 'l'",
+    )
+    .bind(BENCH_DEVICE)
+    .fetch_one(pool)
+    .await
+    .expect("last sensor timestamp");
+    assert_eq!(
+        last_sensor.map(|ts| ts.timestamp_micros()),
+        Some(third_at.timestamp_micros())
+    );
 
     // A single contrary reading must not undo a debounced state.
     assert!(matches!(
@@ -189,6 +207,52 @@ async fn reservation_event_does_not_block_sensor_frame(pool: &PgPool, ingestor: 
         !matches!(outcome, Outcome::Stale),
         "reservation event made a physical frame look stale: {outcome:?}"
     );
+}
+
+async fn unchanged_frame_skips_write(pool: &PgPool, ingestor: &Ingestor) {
+    let version_before: i64 = sqlx::query_scalar(
+        "select st.version from parking.slot_state st
+         join parking.slot_sensor s on s.slot_id = st.slot_id
+         where s.device_id = $1 and s.channel = 'l'",
+    )
+    .bind(BENCH_DEVICE)
+    .fetch_one(pool)
+    .await
+    .expect("version");
+
+    // The slot already reads OCCUPIED: a fresh OCCUPIED frame is a no-op and
+    // must not append an event or bump the compare-and-set version.
+    assert_eq!(
+        ingestor
+            .ingest(pool, &frame("l", true, 100))
+            .await
+            .expect("unchanged"),
+        Outcome::Unchanged
+    );
+
+    let version_after: i64 = sqlx::query_scalar(
+        "select st.version from parking.slot_state st
+         join parking.slot_sensor s on s.slot_id = st.slot_id
+         where s.device_id = $1 and s.channel = 'l'",
+    )
+    .bind(BENCH_DEVICE)
+    .fetch_one(pool)
+    .await
+    .expect("version");
+    assert_eq!(version_before, version_after);
+
+    // The reservation test added a reservation event; count only physical ones.
+    let sensor_events: i64 = sqlx::query_scalar(
+        "select count(*) from parking.slot_event e
+         join parking.slot_sensor s on s.slot_id = e.slot_id
+         where s.device_id = $1 and s.channel = 'l'
+           and e.source in ('sensor', 'simulator')",
+    )
+    .bind(BENCH_DEVICE)
+    .fetch_one(pool)
+    .await
+    .expect("sensor events");
+    assert_eq!(sensor_events, 1);
 }
 
 async fn states_listing_covers_the_lot(pool: &PgPool) {
@@ -292,6 +356,77 @@ async fn occupancy_and_simulator_gates() {
     late_frame_never_rewinds(&pool, &ingestor).await;
     unknown_channel_is_reported(&pool, &ingestor).await;
     reservation_event_does_not_block_sensor_frame(&pool, &ingestor).await;
+    unchanged_frame_skips_write(&pool, &ingestor).await;
     states_listing_covers_the_lot(&pool).await;
     simulator_exercises_faults(&pool).await;
+}
+
+#[test]
+fn calibrated_channels_map_to_sensor_observations() {
+    use chrono::TimeZone;
+    use devicehub_common::wire::{LineSensors, TelemetryV1};
+    use devicehub_hub::parking_events::observations_from_telemetry;
+
+    let device_id = Uuid::new_v4();
+    let boot_id = Uuid::new_v4();
+    let at = Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap();
+    let telemetry = TelemetryV1 {
+        schema_version: 1,
+        device_id,
+        boot_id,
+        seq: 7,
+        ts: at,
+        ts_mono_ms: None,
+        fw_version: None,
+        distance_cm: None,
+        line: Some(LineSensors {
+            l: 100,
+            c: Some(600),
+            r: 900,
+        }),
+        motion: None,
+        power: None,
+        config_version: None,
+    };
+
+    // l: 100 < 200 occupied; c: 600 < 500 not occupied; r: 900 < 800 not
+    // occupied. Unknown channel and uncalibrated channel are skipped.
+    let mappings = vec![
+        ("l".to_string(), 200),
+        ("c".to_string(), 500),
+        ("r".to_string(), 800),
+        ("x".to_string(), 100),
+    ];
+    let observations = observations_from_telemetry(&telemetry, at, &mappings);
+    assert_eq!(observations.len(), 3);
+    assert_eq!(observations[0].channel, "l");
+    assert!(observations[0].occupied);
+    assert!(!observations[1].occupied);
+    assert!(!observations[2].occupied);
+    assert_eq!(observations[0].source, "sensor");
+    assert_eq!(observations[0].seq, 7);
+    assert_eq!(observations[0].boot_id, boot_id);
+    assert_eq!(observations[0].occurred_at, at);
+
+    // No line payload, or no calibrated channels at all, drives nothing.
+    let no_line = TelemetryV1 {
+        line: None,
+        ..telemetry.clone()
+    };
+    assert!(observations_from_telemetry(&no_line, at, &mappings).is_empty());
+    assert!(observations_from_telemetry(&telemetry, at, &[]).is_empty());
+
+    // A device with only l/r sensors never gets a c observation.
+    let two_sensor = TelemetryV1 {
+        line: Some(LineSensors {
+            l: 100,
+            c: None,
+            r: 100,
+        }),
+        ..telemetry.clone()
+    };
+    let mapped = observations_from_telemetry(&two_sensor, at, &mappings);
+    assert_eq!(mapped.len(), 2);
+    assert_eq!(mapped[0].channel, "l");
+    assert_eq!(mapped[1].channel, "r");
 }

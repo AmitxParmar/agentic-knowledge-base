@@ -91,6 +91,25 @@ Unit tests cover burst exhaustion, refill, per-key isolation, disabled mode and
 the prune threshold. This is per process, not per IP; horizontal scaling needs a
 shared store (ADR-0020 revisit condition).
 
+## 4b. Ingest slice (implemented 2026-12-20)
+
+Phase 0 + Phase 1 + Phase 2 + Phase 3 of the sensor → database plan:
+[INGEST_HOT_PATH.md](INGEST_HOT_PATH.md).
+
+| Change | Location |
+|---|---|
+| Ingest latency snapshot (`frames`, `avg_millis`, `max_millis`) and simulator report fields | `parking_events.rs`, `simulator.rs` |
+| Real telemetry drives occupancy via calibrated channels (`occupied_below`, fail-closed, `[HW-TBD]` values) | `0012_slot_sensor_calibration.sql`, `parking_events.rs`, `worker/mod.rs` |
+| Lock-free fast path for duplicate/stale/unchanged/debouncing frames | `parking_events.rs` |
+| `slot_state.last_sensor_event_at` replacing the per-frame `slot_event` scan | `0011_slot_state_sensor_ts.sql`, `parking_events.rs` |
+| Transaction re-checks under `FOR UPDATE` and keeps `version` CAS | `parking_events.rs` |
+| Bounded 256-job queue, single writer, 10 s job timeout | `worker/mod.rs` |
+| `ingest_queue_depth` and `ingest_timeouts` in `/v1/stats` counters | `state.rs` |
+
+SQL batch inserts are deferred until profiling shows the single writer is the
+limit (~370 frames/s measured locally). Real occupancy stays disabled until the
+bench IR thresholds are measured and set (`[HW-TBD]`).
+
 ## 5. Still deferred in M10 (not done in this slice)
 
 - Per-device production MQTT TLS, rotation, broker ACL hardening.
