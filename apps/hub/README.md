@@ -33,6 +33,9 @@ Migrations run on boot. The seed creates one tenant and one device
 ## Endpoints
 
 All `/v1/*` routes require `Authorization: Bearer $HUB_API_TOKEN`.
+Requests are rate limited per token: `429` with `Retry-After` when the budget
+(`RATE_LIMIT_RPS` / `RATE_LIMIT_BURST`) is exhausted. See
+[ADR-0020](../../docs/DeviceHub/adr/0020-in-house-rate-limiting.md).
 
 | Route | Purpose |
 |---|---|

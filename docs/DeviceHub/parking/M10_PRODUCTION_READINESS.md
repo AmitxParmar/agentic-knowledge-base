@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | P5 in progress — RLS, tenant context and outbox guardrails implemented; remaining hardening listed below |
+| Status | P5 in progress — RLS, tenant context, outbox guardrails and rate limiting implemented; remaining hardening listed below |
 | Date | 2026-11-29 (P5 slice 2026-12-09) |
 | Parent | [MASTER_PLAN](MASTER_PLAN.md) |
 | Prerequisites | M8 closed; M9 closed; P1–P4 closed; no new host added |
@@ -74,10 +74,27 @@ output. The runtime role does not own the schema and has no `BYPASSRLS`; the
 migration role is separate in local Compose. A superuser connection still
 bypasses RLS, so production and tests must use the application role.
 
+## 4a. P5 rate-limit slice (implemented 2026-12-12)
+
+Per-token token-bucket limiting runs in the bearer-token middleware, after
+authentication:
+
+| Change | Location |
+|---|---|
+| Limiter, refill, `Retry-After` decision, lazy prune | `apps/hub/src/rate_limit.rs` |
+| One bucket per presented token, built into `AppState` | `apps/hub/src/state.rs` |
+| `429` + `Retry-After` after auth, before any handler | `apps/hub/src/api/auth.rs` |
+| `RATE_LIMIT_RPS` (default 50) and `RATE_LIMIT_BURST` (default 100); `0` disables | `crates/common/src/config.rs`, `.env.example` files |
+| Decision and limits | [ADR-0020](../adr/0020-in-house-rate-limiting.md) |
+
+Unit tests cover burst exhaustion, refill, per-key isolation, disabled mode and
+the prune threshold. This is per process, not per IP; horizontal scaling needs a
+shared store (ADR-0020 revisit condition).
+
 ## 5. Still deferred in M10 (not done in this slice)
 
 - Per-device production MQTT TLS, rotation, broker ACL hardening.
-- Rate limits, secret store, CI/CD, security checklist, demo.
+- Secret store, CI/CD, security checklist, demo.
 - Full production UI containerization.
 - Self-managed backups beyond documented `pg_dump`.
 - Real user authentication and `core.app_user` / `core.membership` (post-P5;

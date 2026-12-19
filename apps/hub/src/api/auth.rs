@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Request, State},
-    http::{header, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -84,6 +84,27 @@ pub async fn require_token(
     let Some(role) = role_for(&state.settings, token) else {
         return (StatusCode::FORBIDDEN, "invalid token").into_response();
     };
+
+    // Limit after authentication so unauthenticated traffic cannot fill the
+    // bucket map, and key by the token so roles do not share one budget.
+    let decision = state.rate_limiter.check(token);
+    if !decision.allowed {
+        tracing::warn!(
+            role = role.as_str(),
+            retry_after_secs = decision.retry_after.as_secs(),
+            "request rate limited"
+        );
+        let mut response = (
+            StatusCode::TOO_MANY_REQUESTS,
+            axum::Json(serde_json::json!({ "error": "rate_limited" })),
+        )
+            .into_response();
+        let retry_after = decision.retry_after.as_secs().max(1).to_string();
+        if let Ok(value) = HeaderValue::from_str(&retry_after) {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        return response;
+    }
 
     // Optional `X-Agent-Run-Id` names the run for auditing; it is never trusted
     // for authorization, only recorded.

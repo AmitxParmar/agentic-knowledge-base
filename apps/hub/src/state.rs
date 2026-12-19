@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::outbox::DomainEvent;
+use crate::rate_limit::RateLimiter;
 
 /// One update pushed to connected browsers.
 #[derive(Debug, Clone, Serialize)]
@@ -76,6 +77,8 @@ pub struct AppState {
     /// Parking outbox events published by the worker dispatcher.
     pub domain_events: broadcast::Sender<DomainEvent>,
     pub stats: Arc<Stats>,
+    /// Per-token request limiter built from `RATE_LIMIT_*` settings.
+    pub rate_limiter: Arc<RateLimiter>,
 }
 
 impl AppState {
@@ -86,12 +89,17 @@ impl AppState {
         domain_events: broadcast::Sender<DomainEvent>,
         stats: Arc<Stats>,
     ) -> Self {
+        let rate_limiter = Arc::new(RateLimiter::new(
+            settings.rate_limit_rps,
+            settings.rate_limit_burst,
+        ));
         Self {
             db,
             settings,
             events,
             domain_events,
             stats,
+            rate_limiter,
         }
     }
 }

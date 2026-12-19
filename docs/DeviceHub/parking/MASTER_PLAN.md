@@ -24,7 +24,7 @@ approved separately. Do not implement a later phase early.
 | M7 | Approval and actions — [implemented, subset](M7_APPROVAL_ACTIONS.md), no UI/worker |
 | M8 | Durable workflows — [closed, manual gates passed](M8_DURABLE_WORKFLOWS.md) |
 | M9 | Observability and evaluation — [closed, live DB gates passed](M9_OBSERVABILITY_EVAL.md) |
-| Next | P5 / M10 — [production readiness](M10_PRODUCTION_READINESS.md); RLS, tenant context and outbox guardrails implemented |
+| Next | P5 / M10 — [production readiness](M10_PRODUCTION_READINESS.md); RLS, tenant context, outbox guardrails and rate limiting implemented |
 | P1 | Reservation prototype core — [implemented, gates pass](P1_RESERVATION_PROTOTYPE.md); M10 hardening paused for prototype completion |
 | P2 | Reservation event contract — [implemented, gates pass](P2_RESERVATION_EVENT_CONTRACT.md) |
 | P3 | User prototype — [complete](P3_USER_PROTOTYPE.md); UI, outbox dispatcher and domain SSE wired |
@@ -296,7 +296,7 @@ record.
 | **P2** | Reservation event contract: `core.outbox`, `parking.reservation.*`, `parking.action.*`, claim/lease/retry, dispatch/SSE decision | [P2_RESERVATION_EVENT_CONTRACT](P2_RESERVATION_EVENT_CONTRACT.md) |
 | **P3** | User prototype: parking availability page, hold/confirm/cancel, reservation status, operator incident/approval view — [P3_USER_PROTOTYPE](P3_USER_PROTOTYPE.md) | Complete: UI, outbox dispatcher, domain SSE and live smoke pass |
 | **P4** | System design closure: final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams — [P4_SYSTEM_DESIGN_CLOSURE](P4_SYSTEM_DESIGN_CLOSURE.md) | Complete for review |
-| **P5** | Resume M10 production hardening: RLS, production MQTT, rate limits, secrets, CI/CD, backup verification | In progress — RLS/tenant context and outbox guardrails done; remaining items tracked in M10 |
+| **P5** | Resume M10 production hardening: RLS, production MQTT, rate limits, secrets, CI/CD, backup verification | In progress — RLS/tenant context, outbox guardrails and rate limiting done; remaining items tracked in M10 |
 
 P1 and P2 share the existing working tree. They preserve the M2 API shape
 additively: existing `POST /v1/parking/reservations` and transition routes keep

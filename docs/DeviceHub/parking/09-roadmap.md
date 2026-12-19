@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | P1–P4 accepted; P5 / M10 in progress — RLS and outbox guardrails implemented |
+| Status | P1–P4 accepted; P5 / M10 in progress — RLS, outbox guardrails and rate limiting implemented |
 | Parent | [Parking README](README.md) |
 | Operating plan | [MASTER_PLAN](MASTER_PLAN.md) |
 | Rule | Finish one milestone end to end before starting the next |

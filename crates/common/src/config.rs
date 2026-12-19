@@ -68,6 +68,10 @@ pub struct Settings {
     pub outbox_retention_hours: i64,
     /// Warn when the oldest undispatched outbox row is older than this.
     pub outbox_lag_warn_seconds: i64,
+    /// Per-token request rate. `0` disables limiting (benchmarks, tests).
+    pub rate_limit_rps: u32,
+    /// Per-token burst. Clamped to at least one token.
+    pub rate_limit_burst: u32,
 }
 
 impl Settings {
@@ -138,6 +142,8 @@ impl Settings {
                 .clamp(1, 24 * 365),
             outbox_lag_warn_seconds: parse_or(&get, "OUTBOX_LAG_WARN_SECONDS", 60i64)?
                 .clamp(5, 3600),
+            rate_limit_rps: parse_or(&get, "RATE_LIMIT_RPS", 50u32)?.min(100_000),
+            rate_limit_burst: parse_or(&get, "RATE_LIMIT_BURST", 100u32)?.clamp(1, 100_000),
         })
     }
 }
@@ -212,6 +218,8 @@ mod tests {
         assert_eq!(s.telemetry_retention_hours, 48);
         assert_eq!(s.outbox_retention_hours, 168);
         assert_eq!(s.outbox_lag_warn_seconds, 60);
+        assert_eq!(s.rate_limit_rps, 50);
+        assert_eq!(s.rate_limit_burst, 100);
         assert_eq!(s.cors_origins, vec!["http://localhost:3000"]);
         assert_eq!(s.tenant_id, Uuid::parse_str(DEFAULT_TENANT_ID).unwrap());
         assert!(s.migration_database_url.is_none());
@@ -319,6 +327,40 @@ mod tests {
         .expect("valid settings");
         assert_eq!(clamped.outbox_retention_hours, 1);
         assert_eq!(clamped.outbox_lag_warn_seconds, 5);
+    }
+
+    #[test]
+    fn reads_and_bounds_rate_limit_settings() {
+        let s = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "token"),
+            ("RATE_LIMIT_RPS", "10"),
+            ("RATE_LIMIT_BURST", "20"),
+        ])
+        .expect("valid settings");
+        assert_eq!(s.rate_limit_rps, 10);
+        assert_eq!(s.rate_limit_burst, 20);
+
+        // Zero rps disables limiting; burst still cannot be zero.
+        let disabled = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "token"),
+            ("RATE_LIMIT_RPS", "0"),
+            ("RATE_LIMIT_BURST", "0"),
+        ])
+        .expect("valid settings");
+        assert_eq!(disabled.rate_limit_rps, 0);
+        assert_eq!(disabled.rate_limit_burst, 1);
+
+        let clamped = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "token"),
+            ("RATE_LIMIT_RPS", "999999"),
+            ("RATE_LIMIT_BURST", "999999"),
+        ])
+        .expect("valid settings");
+        assert_eq!(clamped.rate_limit_rps, 100_000);
+        assert_eq!(clamped.rate_limit_burst, 100_000);
     }
 
     #[test]
