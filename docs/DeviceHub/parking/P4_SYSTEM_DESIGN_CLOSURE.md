@@ -5,7 +5,7 @@
 | Status | **Accepted** — P5 RLS slice started 2026-12-09 |
 | Parent | [Master phase plan](MASTER_PLAN.md) |
 | Preceded by | [P1](P1_RESERVATION_PROTOTYPE.md), [P2](P2_RESERVATION_EVENT_CONTRACT.md), [P3](P3_USER_PROTOTYPE.md) |
-| Next | [P5 / M10 hardening](M10_PRODUCTION_READINESS.md) — RLS slice implemented |
+| Next | [P5 / M10 hardening](M10_PRODUCTION_READINESS.md) — RLS, rate limits, MQTT posture, secrets/CI, backup drill and web container implemented; see [runbook](PRODUCTION_RUNBOOK.md) |
 | Rule | Code and migrations are the source of truth; this document closes the open design questions around them |
 
 ## 0. Why this phase exists

@@ -81,6 +81,7 @@ flowchart LR
 | P2 | [Reservation event contract](P2_RESERVATION_EVENT_CONTRACT.md) | Outbox, domain events, claim/retry contract |
 | P3 | [User prototype](P3_USER_PROTOTYPE.md) | Availability, booking, reservation status, operator incidents/approvals |
 | P4 | [System design closure](P4_SYSTEM_DESIGN_CLOSURE.md) | Final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams |
+| P5 | [Production readiness](M10_PRODUCTION_READINESS.md) · [runbook](PRODUCTION_RUNBOOK.md) | Hardening: RLS, MQTT posture, secrets/CI, backup drill, containerized web |
 
 ## 5. Milestones
 

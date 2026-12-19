@@ -74,7 +74,10 @@ async fn ingest_loop(
         settings.mqtt_port,
     );
     options.set_keep_alive(Duration::from_secs(15));
-    options.set_clean_session(true);
+    // Persistent session: the broker keeps this client's subscriptions (and
+    // QoS 1 queue) across a hub restart. Subscriptions are still re-sent on
+    // every ConnAck, so a broker that lost state converges too.
+    options.set_clean_session(false);
     if let (Some(username), Some(password)) = (&settings.mqtt_username, &settings.mqtt_password) {
         options.set_credentials(username.clone(), password.clone());
     }

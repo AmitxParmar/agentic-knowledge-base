@@ -226,7 +226,7 @@ uv run uvicorn app.main:app --reload --port 8000
 # Worker (second terminal, apps/api/)
 uv run arq app.workers.WorkerSettings
 
-# Web (optional)
+# Web (optional; the local Compose stack runs it on port 3000)
 pnpm --filter web dev
 ```
 

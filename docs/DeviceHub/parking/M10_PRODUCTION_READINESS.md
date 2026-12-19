@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | P5 in progress — RLS, tenant context, outbox guardrails and rate limiting implemented; remaining hardening listed below |
-| Date | 2026-11-29 (P5 slice 2026-12-09) |
+| Status | P5 in progress — RLS, rate limiting, MQTT posture, secrets/CI, backup drill and containerized UI implemented; real auth and deployment TLS certs remain |
+| Date | 2026-11-29 (P5 slices 2026-12-09 … 2026-12-20) |
 | Parent | [MASTER_PLAN](MASTER_PLAN.md) |
 | Prerequisites | M8 closed; M9 closed; P1–P4 closed; no new host added |
 
@@ -110,28 +110,82 @@ SQL batch inserts are deferred until profiling shows the single writer is the
 limit (~370 frames/s measured locally). Real occupancy stays disabled until the
 bench IR thresholds are measured and set (`[HW-TBD]`).
 
+## 4c. MQTT production posture (implemented 2026-12-20)
+
+| Change | Location |
+|---|---|
+| Per-device ACL regression check (own publish delivered; cross-device, anonymous and cross-device command all denied) | `deploy/verify-mqtt-acl.sh` |
+| Persistent hub session (`clean_session=false`, stable client id); broker logs `c0` | `worker/mod.rs` |
+| Broker persistence, 7-day persistent-client expiry, 1000 queued / 20 inflight messages, 2 KiB message limit, no zero-length client ids | `deploy/mosquitto/mosquitto.conf` |
+| TLS listener example (8883) and rotation procedure | `mosquitto.conf`, [PRODUCTION_RUNBOOK](PRODUCTION_RUNBOOK.md) |
+
+The dev listener stays plaintext on localhost. Production must terminate TLS on
+8883 and set `MQTT_TLS=true`; no certificate is committed.
+
+## 4d. Secrets and CI (implemented 2026-12-20)
+
+| Change | Location |
+|---|---|
+| Tracked-env and live-key-prefix scan | `scripts/check-no-secrets.sh` |
+| CI `security` job: secret scan + `docker compose config --quiet` | `.github/workflows/ci.yml` |
+| CI read-only `contents` permission; fixed the malformed `eval` job header | `.github/workflows/ci.yml` |
+| `.env` files excluded from Git and from the Docker build context | `.gitignore`, `.dockerignore` |
+| Rotation and storage rules | [PRODUCTION_RUNBOOK](PRODUCTION_RUNBOOK.md) §2 |
+
+Existing CI already runs Python lint/typecheck/tests, TypeScript lint/typecheck,
+and Rust fmt/clippy/workspace tests against a disposable Postgres service.
+
+## 4e. Backup/restore drill (implemented 2026-12-20)
+
+`deploy/backup-restore.sh` dumps `research_workspace`, restores into a throwaway
+database, compares row counts and SQLx/Alembic heads, and drops the scratch
+database. Local drill result: 108 KiB dump, restore matched `core.device=2`,
+`parking.slot=15`, `parking.slot_event=19`, `sqlx_head=12`,
+`alembic_head=b5e8d2f4c9a1`. Production still uses managed PITR; this drill
+proves the dump is restorable.
+
+## 4f. Containerized web (implemented 2026-12-20)
+
+| Change | Location |
+|---|---|
+| Next.js standalone image (multi-stage, non-root user) | `apps/web/Dockerfile`, `apps/web/next.config.js` |
+| `web` Compose service on 3000 with server-only hub env | `deploy/compose.dev.yaml` |
+| Secret-safe Docker build context | `.dockerignore` |
+| Host `pnpm --filter web dev` still available | `apps/web/package.json` |
+
+Verified: `/`, `/parking`, `/parking/operator` and `/api/parking/lots` return
+200 from the container; the proxy returns `Bench Lot` and `SIM Lot`.
+
 ## 5. Still deferred in M10 (not done in this slice)
 
-- Per-device production MQTT TLS, rotation, broker ACL hardening.
-- Secret store, CI/CD, security checklist, demo.
-- Full production UI containerization.
-- Self-managed backups beyond documented `pg_dump`.
 - Real user authentication and `core.app_user` / `core.membership` (post-P5;
   see [P4 §7](P4_SYSTEM_DESIGN_CLOSURE.md#7-tenant-user-and-authentication-model)).
-
-The P4 design record supplies the sequence diagrams and the invariants that M10
-previously listed as deferred. P5 still has to implement and verify them.
+- Deployment-specific TLS certificates for MQTT/HTTP and off-host secret store
+  wiring (procedure is documented; certificates/values are not committed).
+- Scheduled/off-host backups beyond the verified local `pg_dump` drill.
+- Measured IR thresholds and occupied direction (`[HW-TBD]`); real telemetry
+  stays fail-closed until `parking.slot_sensor.occupied_below` is set.
+- Shared rate-limit store and horizontal scaling (ADR-0020 revisit condition).
+- ClickHouse (S2 decision only; PostgreSQL remains the source of truth).
 
 ## 6. Verification
 
 - `docker compose -f deploy/compose.dev.yaml config --quiet`.
-- `docker compose -f deploy/compose.dev.yaml up --build`.
+- `docker compose -f deploy/compose.dev.yaml up -d --build`.
+- `./deploy/verify-mqtt-acl.sh` — all four ACL checks pass; broker shows the
+  hub connected with `c0` (persistent session).
+- `./deploy/backup-restore.sh` — dump/restore/count/migration-head comparison
+  passes.
+- `./scripts/check-no-secrets.sh` — no tracked env files or obvious live keys.
+- `docker compose -f deploy/compose.dev.yaml build web` and
+  `curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/parking` → 200.
 - `TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/<scratch> \
   cargo test -p devicehub-hub --tests -- --test-threads=1`
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `curl -H "Authorization: Bearer $HUB_API_TOKEN" http://localhost:8080/v1/stats`
-  returns the in-process counters plus the `outbox` pending / retrying / oldest-age block.
+  returns the in-process counters (including `ingest_queue_depth` /
+  `ingest_timeouts`) plus the `outbox` pending / retrying / oldest-age block.
 - Existing checks from M8/M9 remain green. The RLS test creates a disposable
   non-`BYPASSRLS` role, seeds a second tenant, and proves cross-tenant reads,
   writes and outbox claims/replay fail closed. The outbox test covers lag and

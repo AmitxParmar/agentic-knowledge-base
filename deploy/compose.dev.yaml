@@ -7,10 +7,11 @@
 #   - Rust hub (`all`: API + ingest worker)
 #   - Python API (`alembic upgrade head` + arq + uvicorn)
 #
-# Web/docs stay on the host for now; this is not a full production stack:
+# Web is containerized (`web` service, http://localhost:3000). Docs stay on the
+# host; this is not a full production stack:
 #   pnpm install
-#   pnpm --filter web dev          # http://localhost:3000
 #   pnpm --filter docs dev         # http://localhost:3001
+#   pnpm --filter web dev          # host alternative to the web container
 #
 # Usage:
 #   cp deploy/.env.example deploy/.env   # optional overrides
@@ -133,6 +134,24 @@ services:
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "8080:8080"
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    restart: unless-stopped
+    depends_on:
+      hub:
+        condition: service_started
+    environment:
+      HUB_API_URL: http://hub:8080
+      HUB_API_TOKEN: ${HUB_API_TOKEN:-dev-hub-agent-token}
+      HUB_OPERATOR_TOKEN: ${HUB_OPERATOR_TOKEN:-dev-hub-operator-token}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    ports:
+      - "3000:3000"
 
   api:
     build:

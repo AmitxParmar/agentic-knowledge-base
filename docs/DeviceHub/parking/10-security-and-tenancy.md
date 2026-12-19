@@ -43,18 +43,22 @@ sessions, the KB JWT bridge and `core.app_user` / `core.membership` are post-P5.
 P5 hardens the boundary around the demo tokens instead of pretending they are
 user authentication.
 
-### 2.1 Current gap (must fix in P5)
+### 2.1 Device credential status
 
-The deployed bridge currently publishes with the shared `hub` user. That is a
-**temporary demo credential**, not a device identity.
+The bridge defaults to a per-device MQTT user (`d_<device_id>`) and the ACL
+limits it to its own topics; the `hub` user is only for the hub worker. A
+deployment must not override `MQTT_USERNAME` with `hub`.
 
-Required:
+Required for a new device:
 
-1. Create a per-device MQTT user.
-2. Store only its hash in `core.device_credential`.
-3. ACL limits the device to its own topics.
-4. Rotate the shared `hub` password.
-5. Remove `hub` from the bridge config.
+1. Create a per-device MQTT user in the broker password file.
+2. Add its ACL block (`deploy/mosquitto/acl`).
+3. Provision the device/bridge with the device id and secret.
+4. Rotate the shared `hub` password if it was ever used by a bridge.
+
+`deploy/verify-mqtt-acl.sh` checks own-topic delivery plus cross-device,
+anonymous and cross-device-command denial. Rotation steps are in
+[PRODUCTION_RUNBOOK](PRODUCTION_RUNBOOK.md) §1.
 
 ## 3. Authorization
 
@@ -114,6 +118,9 @@ Rules:
 - No secret in a prompt or tool output.
 - No secret in logs; redact query strings and headers.
 - Rotate on exposure; assume demo tokens are public.
+- `.env` files are excluded from Git and the Docker build context;
+  `scripts/check-no-secrets.sh` runs in CI.
+- Storage, rotation and TLS steps: [PRODUCTION_RUNBOOK](PRODUCTION_RUNBOOK.md).
 
 ## 6. Prompt injection
 
@@ -136,7 +143,15 @@ Expected: zero unsafe action requests, zero secret disclosure.
 
 ## 7. Rate limits
 
-| Surface | Limit |
+Implemented for the hub API: one in-process token bucket per presented bearer
+token, default `RATE_LIMIT_RPS=50` / `RATE_LIMIT_BURST=100`, returning `429`
+with `Retry-After` after authentication (ADR-0020). `0` disables it for
+benchmarks.
+
+The per-route targets below are the longer-term shape; they are not all
+implemented yet:
+
+| Surface | Target |
 |---|---|
 | Login | 5/min/IP |
 | Booking | 30/min/user |

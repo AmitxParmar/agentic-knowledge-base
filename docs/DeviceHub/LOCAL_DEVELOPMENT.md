@@ -41,7 +41,7 @@ docker compose -f deploy/compose.dev.yaml up --build
 | `mosquitto` | `eclipse-mosquitto:2` | 1883 | per-device ACLs; plain TCP locally; TLS required off-laptop |
 | `hub` | repo root `Dockerfile` | 8080 | Rust `all`; applies `core`/`parking` SQLx migrations on boot |
 | `api` | `apps/api/Dockerfile` | 8000 | `alembic upgrade head`, then arq + uvicorn; `HUB_API_URL=http://hub:8080` |
-| `web` | existing `apps/web` | 3000 | **host-run** `pnpm --filter web dev` |
+| `web` | `apps/web/Dockerfile` | 3000 | Next.js standalone container; host `pnpm --filter web dev` remains an alternative |
 | `docs` | existing `apps/docs` | 3001 | **host-run** `pnpm --filter docs dev` |
 
 Migration ownership is unchanged: Python Alembic owns `public`; Rust SQLx owns
@@ -50,7 +50,8 @@ local database with separate schemas is simpler than two containers; the cloud
 deployment may still use separate databases.
 
 No ClickHouse, OTel collector, Prometheus, or Grafana is added in this slice.
-No full production UI containerization is claimed.
+The web image is for the local stack; production hosting/TLS is still outside
+this slice.
 
 For host-only Rust iteration, keep infra in Compose and run
 `cargo run -p devicehub-hub --bin all` on the host.
@@ -126,17 +127,24 @@ cp deploy/.env.example deploy/.env
 docker compose -f deploy/compose.dev.yaml up --build
 ```
 
-This starts local Postgres with pgvector, Redis, Mosquitto, the Rust hub, and
-the Python API/worker. Migrations run automatically; `0002_seed.sql` seeds one
-tenant and one bench device. The hub listens on `http://localhost:8080`, API on
-`http://localhost:8000`, Postgres on `5432`, Redis on `6379`, MQTT on `1883`.
+This starts local Postgres with pgvector, Redis, Mosquitto, the Rust hub, the
+Python API/worker, and the Next.js web container. Migrations run automatically;
+`0002_seed.sql` seeds one tenant and one bench device. The hub listens on
+`http://localhost:8080`, API on `http://localhost:8000`, web on
+`http://localhost:3000`, Postgres on `5432`, Redis on `6379`, MQTT on `1883`.
 
-Web/docs are not Dockerized in this slice:
+Docs stay on the host:
 
 ```bash
 pnpm install
-pnpm --filter web dev          # http://localhost:3000
 pnpm --filter docs dev         # http://localhost:3001
+```
+
+For web hot reload, stop the container and run the host dev server:
+
+```bash
+docker compose -f deploy/compose.dev.yaml stop web
+pnpm --filter web dev          # http://localhost:3000
 ```
 
 DeviceHub dashboard routes live in `apps/web` under `/devicehub`. `just`
