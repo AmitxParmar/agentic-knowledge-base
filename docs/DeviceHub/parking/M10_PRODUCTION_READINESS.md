@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | P5 in progress — RLS, rate limiting, production secret guard, MQTT posture, secrets/CI, backup drill and containerized UI implemented; real auth and deployment TLS certs remain |
+| Status | P5 local hardening closed — RLS, rate limiting, production secret guard, MQTT posture, secrets/CI, backup drill, containerized UI, security checklist and runnable demo are in place; real auth, deployment TLS certs, scheduled backups and hardware calibration remain deferred/open |
 | Date | 2026-11-29 (P5 slices 2026-12-09 … 2026-12-23) |
 | Parent | [MASTER_PLAN](MASTER_PLAN.md) |
 | Prerequisites | M8 closed; M9 closed; P1–P4 closed; no new host added |
@@ -157,6 +157,18 @@ proves the dump is restorable.
 Verified: `/`, `/parking`, `/parking/operator` and `/api/parking/lots` return
 200 from the container; the proxy returns `Bench Lot` and `SIM Lot`.
 
+## 4g. Security checklist and runnable demo (implemented 2026-12-23)
+
+| Change | Location |
+|---|---|
+| Per-control P5 implementation checklist with status and code/test/doc evidence | [SECURITY §13](../SECURITY.md#13-p5-implementation-checklist) |
+| Runnable local demo: health/pages, web proxy booking, hold→confirm→cancel, agent action request, agent approval refused (403), operator proxy approval, SSE frames, stats, MQTT ACLs, backup/restore drill | `deploy/demo.sh` |
+| MQTT ACL probes use explicit client ids so broker rejection cannot mask a negative publish test | `deploy/verify-mqtt-acl.sh` |
+
+Verified locally: `./deploy/demo.sh` completed all steps, including
+`reservation.updated` and `action.updated` SSE frames, four MQTT ACL checks,
+and the backup/restore drill (`sqlx_head=12`, `alembic_head=b5e8d2f4c9a1`).
+
 ## 5. Still deferred in M10 (not done in this slice)
 
 - Real user authentication and `core.app_user` / `core.membership` (post-P5;
@@ -173,6 +185,9 @@ Verified: `/`, `/parking`, `/parking/operator` and `/api/parking/lots` return
 
 - `docker compose -f deploy/compose.dev.yaml config --quiet`.
 - `docker compose -f deploy/compose.dev.yaml up -d --build`.
+- `./deploy/demo.sh` — end-to-end local demo passes: booking via the web proxy,
+  action request → agent 403 → operator approval via server-only proxy, SSE
+  frames, stats, MQTT ACLs and backup/restore.
 - `./deploy/verify-mqtt-acl.sh` — all four ACL checks pass; broker shows the
   hub connected with `c0` (persistent session).
 - `./deploy/backup-restore.sh` — dump/restore/count/migration-head comparison
