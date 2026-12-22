@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from contextlib import suppress
 from typing import Any
 
 import asyncpg
@@ -115,10 +116,17 @@ def _serialize(value: Any) -> str:
 
 
 def _deserialize(blob: str) -> Any:
-    type_, raw = json.loads(blob)["t"], json.loads(blob).get("d")
-    if type_ in ("bytes", "bytearray"):
-        return _serde.loads_typed((type_, bytes.fromhex(raw)))
-    return _serde.loads_typed((type_, raw))
+    payload = json.loads(blob)
+    type_, raw = payload["t"], payload.get("d")
+    # JsonPlusSerializer.dumps_typed() returns bytes for every type, and
+    # loads_typed() requires bytes. `_serialize` hex-encodes them, so decode
+    # regardless of tag — not just for "bytes"/"bytearray".
+    if isinstance(raw, str):
+        with suppress(ValueError):
+            raw = bytes.fromhex(raw)
+        if isinstance(raw, str):
+            raw = raw.encode()
+    return _serde.loads_typed((str(type_), bytes(raw)))
 
 
 class AsyncPostgresSaver(BaseCheckpointSaver):

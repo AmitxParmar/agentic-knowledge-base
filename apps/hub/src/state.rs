@@ -10,6 +10,9 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::outbox::DomainEvent;
+use crate::rate_limit::RateLimiter;
+
 /// One update pushed to connected browsers.
 #[derive(Debug, Clone, Serialize)]
 pub struct DeviceStateEvent {
@@ -29,6 +32,9 @@ pub struct Stats {
     pub duplicates: AtomicU64,
     pub gaps: AtomicU64,
     pub dead_letters: AtomicU64,
+    /// Jobs waiting between the MQTT loop and the single ingest writer.
+    pub ingest_queue: AtomicU64,
+    pub ingest_timeouts: AtomicU64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -37,6 +43,8 @@ pub struct StatsSnapshot {
     pub duplicates: u64,
     pub gaps: u64,
     pub dead_letters: u64,
+    pub ingest_queue_depth: u64,
+    pub ingest_timeouts: u64,
 }
 
 impl Stats {
@@ -46,6 +54,8 @@ impl Stats {
             duplicates: self.duplicates.load(Ordering::Relaxed),
             gaps: self.gaps.load(Ordering::Relaxed),
             dead_letters: self.dead_letters.load(Ordering::Relaxed),
+            ingest_queue_depth: self.ingest_queue.load(Ordering::Relaxed),
+            ingest_timeouts: self.ingest_timeouts.load(Ordering::Relaxed),
         }
     }
 
@@ -64,6 +74,19 @@ impl Stats {
     pub fn incr_dead_letter(&self) {
         self.dead_letters.fetch_add(1, Ordering::Relaxed);
     }
+
+    pub fn incr_queue(&self) {
+        self.ingest_queue.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn decr_queue(&self) {
+        // Paired 1:1 with `incr_queue`, so the counter cannot underflow.
+        self.ingest_queue.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    pub fn incr_ingest_timeout(&self) {
+        self.ingest_timeouts.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 #[derive(Clone)]
@@ -71,7 +94,11 @@ pub struct AppState {
     pub db: PgPool,
     pub settings: Arc<Settings>,
     pub events: broadcast::Sender<DeviceStateEvent>,
+    /// Parking outbox events published by the worker dispatcher.
+    pub domain_events: broadcast::Sender<DomainEvent>,
     pub stats: Arc<Stats>,
+    /// Per-token request limiter built from `RATE_LIMIT_*` settings.
+    pub rate_limiter: Arc<RateLimiter>,
 }
 
 impl AppState {
@@ -79,13 +106,20 @@ impl AppState {
         db: PgPool,
         settings: Arc<Settings>,
         events: broadcast::Sender<DeviceStateEvent>,
+        domain_events: broadcast::Sender<DomainEvent>,
         stats: Arc<Stats>,
     ) -> Self {
+        let rate_limiter = Arc::new(RateLimiter::new(
+            settings.rate_limit_rps,
+            settings.rate_limit_burst,
+        ));
         Self {
             db,
             settings,
             events,
+            domain_events,
             stats,
+            rate_limiter,
         }
     }
 }

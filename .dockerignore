@@ -1,6 +1,7 @@
-# Build context for the DeviceHub hub image (root Dockerfile).
-# The Dockerfile copies only the Rust workspace, so excluding the JS/Python
-# trees keeps the Render upload small.
+# Build context for the DeviceHub images (root context).
+# The hub image copies only the Rust workspace; the web image also needs the
+# pnpm workspace and apps/web. Everything else is excluded to keep the context
+# small and to keep local env files out of image layers.
 
 .git
 .github
@@ -12,9 +13,14 @@ target
 graphify-out
 docs
 firmware
-apps/web
 apps/docs
 apps/api
-packages
 deploy
+backups
+**/*.dump
 **/*.md
+
+# Never send local secrets to the daemon.
+**/.env
+**/.env.*
+!**/.env.example

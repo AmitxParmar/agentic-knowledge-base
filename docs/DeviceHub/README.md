@@ -4,8 +4,8 @@ DeviceHub AI is an **additive extension** to this repository's existing Agentic 
 
 | | |
 |---|---|
-| Status | Phase 1 / S0 Foundations (design baseline) |
-| Design baseline | `docs/DeviceHub/` on `feat/devicehub-phase-1-foundation` |
+| Status | Phase 2 telemetry live; parking domain design (docs only) |
+| Design baseline | `docs/DeviceHub/` on `main` |
 | Host repository | `enterprise-agentic-knowledgebase` (pnpm + Turborepo monorepo) |
 | Hardware | `[HW-TBD]` — see [HARDWARE_INVENTORY](HARDWARE_INVENTORY.md) |
 
@@ -28,6 +28,7 @@ The rule of thumb throughout these documents: **Rust owns truth and safety, Pyth
 | [LLM_IMPLEMENTATION_GUIDE](LLM_IMPLEMENTATION_GUIDE.md) | Operating instructions for coding agents, phase authorization, stop conditions |
 | [PHASE_1_REPORT](PHASE_1_REPORT.md) | Phase 1 / S0 deliverables, findings, and measured baseline results |
 | [PHASE_2_PLAN](PHASE_2_PLAN.md) | Phase 2 telemetry slice: decisions, tickets, acceptance criteria, open questions |
+| [Parking domain](parking/README.md) | Parking product scope, domain, data, events, MCP, agent, approval, roadmap |
 | [Architecture (HTML)](../DeviceHub%20AI%20—%20Architecture.html) | Interactive architecture diagram |
 
 ## Architecture decisions
@@ -42,10 +43,21 @@ Accepted decisions that are easy to violate by accident:
 - **ADR-0007** — every command has an idempotency key, an `expires_at`, and a `target_boot_id`.
 - **ADR-0009** — tenant comes from the authenticated principal, never from topics, bodies, or model output.
 - **ADR-0013** — DeviceHub lives inside the existing monorepo; it is not a second repository or a second copy of the app.
+- **ADR-0016** — parking is a first-class product domain built on the existing device plane; reuse `core.*`, add `parking.*`.
+- **ADR-0017** — MCP is read-only; consequential actions go through Rust and human approval.
 
 ## Current phase
 
-**Only Phase 1 / S0 Foundations is authorized.** That phase is inventory, documentation, and contract review. It does not implement the Rust service, MQTT flow, database migrations, simulator, firmware, agent tools, or dashboard pages. See [LLM_IMPLEMENTATION_GUIDE](LLM_IMPLEMENTATION_GUIDE.md) §5 and [PHASE_1_REPORT](PHASE_1_REPORT.md).
+**Phase 1 / S0 and Phase 2 telemetry are complete.** The telemetry plane is live:
+board → bridge → EMQX → Rust hub → Neon → dashboard.
+
+**Parking is documentation only.** The [parking domain](parking/README.md) and its
+milestones `M0–M10` are in design review. No parking tables, APIs, MCP servers,
+agent workflows or UI are authorized until the revised architecture is approved.
+The existing Knowledge Base remains independently demonstrable.
+
+See [LLM_IMPLEMENTATION_GUIDE](LLM_IMPLEMENTATION_GUIDE.md) §5 and
+[PHASE_2_PLAN](PHASE_2_PLAN.md).
 
 ## Related host-project documents
 

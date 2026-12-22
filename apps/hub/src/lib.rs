@@ -5,8 +5,15 @@
 
 #![deny(unsafe_code)]
 
+pub mod actions;
 pub mod api;
 pub mod db;
+pub mod incidents;
+pub mod outbox;
+pub mod parking;
+pub mod parking_events;
+pub mod rate_limit;
+pub mod simulator;
 pub mod state;
 pub mod telemetry;
 pub mod worker;

@@ -2,7 +2,7 @@
 
 Docker Compose, environment variables, migrations and run commands.
 
-> **Status:** this document mixes two things and labels them explicitly. **Current** rows describe the repository as it exists today (verified 2026-11-16). **Planned** rows describe the target experience and are not implemented. Command names such as `just …` are conventions to implement in Phase 2+, not existing commands. Anything hardware-specific is `[HW-TBD]`. See [REPOSITORY_INTEGRATION](REPOSITORY_INTEGRATION.md) for the path, port, and environment mapping.
+> **Status:** this document mixes two things and labels them explicitly. **Current** rows describe the repository as it exists today (updated 2026-11-29). **Planned** rows describe the target experience and are not implemented. Command names such as `just …` are conventions to implement in later phases, not existing commands. `docker compose -f deploy/compose.dev.yaml …` is current. Anything hardware-specific is `[HW-TBD]`. See [REPOSITORY_INTEGRATION](REPOSITORY_INTEGRATION.md) for the path, port, and environment mapping.
 
 ## 1. Prerequisites
 
@@ -24,52 +24,67 @@ No listener was found on 5432, 6379, or 1883 at inspection time.
 
 ## 2. Compose services
 
-**Planned — no Compose file exists in this repository.** The only container today is `apps/api/Dockerfile`, which runs the FastAPI gateway, the arq worker, and Alembic migrations in one container against managed Postgres and Redis. Profiles below are the intended S1+ shape.
-
-Profiles keep the default start light.
-
-| Service | Image/source | Port(s) | Profile | Status |
-|---|---|---|---|---|
-| `mosquitto` | eclipse-mosquitto | 1883 (localhost), 8883 (TLS) | default | planned |
-| `postgres` | postgres + pgvector | 5432 | default | reuse existing managed Postgres; local container optional |
-| `clickhouse` | clickhouse-server | 8123 (HTTP), 9000 | `analytics` | **not before S2** (ADR-0004) |
-| `hub-api` | `apps/hub-api` | 8080 | default | planned |
-| `hub-worker` | `apps/hub-worker` | 9101 (metrics) | default | planned |
-| `agent-service` | existing `apps/api` | 8000 | `ai` | reuse existing app |
-| `web` | existing `apps/web` | 3000 | default | exists |
-| `otel-collector` | otel-collector | 4317 | `obs` | planned (S5) |
-| `prometheus` | prometheus | 9090 | `obs` | planned (S5) |
-| `grafana` | grafana | **3003** | `obs` | planned (S5) — 3001 is the existing docs site |
-| `langfuse` (+ its deps) | langfuse | 3002 | `obs` | optional; Langfuse keys already exist |
-
-Typical combinations:
+**Current local stack:** `deploy/compose.dev.yaml` provides a no-cloud backend
+for cloning and local development. No managed Postgres, Redis, or MQTT service
+is required. Web/docs still run on the host in this slice.
 
 ```bash
-just up               # default: broker, postgres, api, worker, web   (vertical slice S1)
-just up analytics     # + ClickHouse
-just up ai            # + agent-service
-just up obs           # + OTel, Prometheus, Grafana, Langfuse
-just up all           # everything
-just down             # stop, keep volumes
-just nuke             # stop and delete volumes
+cp deploy/.env.example deploy/.env   # optional overrides; do not commit deploy/.env
+docker compose -f deploy/compose.dev.yaml up --build
 ```
 
-For fast Rust iteration, run `hub-api` and `hub-worker` on the host with `cargo watch` and keep only infra in Docker: `just infra`.
+| Service | Image/source | Port(s) | Status |
+|---|---|---|---|
+| `postgres` | `pgvector/pgvector:pg16` | 5432 | local `research_workspace` DB; `public` + `core` + `parking` schemas |
+| `redis` | `redis:7-alpine` | 6379 | arq queue |
+| `mosquitto-init` | `eclipse-mosquitto:2` | — | one-shot; generates per-device credentials from `HUB_MQTT_PASSWORD`/`DEVICE_PASSWORD` |
+| `mosquitto` | `eclipse-mosquitto:2` | 1883 | per-device ACLs; plain TCP locally; TLS required off-laptop |
+| `hub` | repo root `Dockerfile` | 8080 | Rust `all`; applies `core`/`parking` SQLx migrations on boot |
+| `api` | `apps/api/Dockerfile` | 8000 | `alembic upgrade head`, then arq + uvicorn; `HUB_API_URL=http://hub:8080` |
+| `web` | `apps/web/Dockerfile` | 3000 | Next.js standalone container; host `pnpm --filter web dev` remains an alternative |
+| `docs` | existing `apps/docs` | 3001 | **host-run** `pnpm --filter docs dev` |
+
+Migration ownership is unchanged: Python Alembic owns `public`; Rust SQLx owns
+`core`/`parking`. The API container applies Alembic; the hub applies SQLx. One
+local database with separate schemas is simpler than two containers; the cloud
+deployment may still use separate databases.
+
+No ClickHouse, OTel collector, Prometheus, or Grafana is added in this slice.
+The web image is for the local stack; production hosting/TLS is still outside
+this slice.
+
+For host-only Rust iteration, keep infra in Compose and run
+`cargo run -p devicehub-hub --bin all` on the host.
 
 ## 3. Environment variables
 
-Copy `.env.example` to `.env` (git-ignored). Names only are committed.
+Copy the relevant example to `.env` (git-ignored); names only are committed.
 
-> **Current gap:** this repository has **no `.env.example`**, although both this document and `apps/api/SETUP.md` reference one. The working file is `apps/api/.env` (untracked, ignored). Creating a committed `.env.example` is a host-project fix, tracked in [PHASE_1_REPORT](PHASE_1_REPORT.md).
+- `deploy/.env.example` → `deploy/.env` for Compose overrides.
+- `apps/api/.env.example` → `apps/api/.env` for host-run Python.
+- `apps/hub/.env.example` → `apps/hub/.env` for host-run Rust.
+- `apps/web/.env.example` → `apps/web/.env.local` for host-run web.
+- `apps/bridge/.env.example` → `apps/bridge/.env` for the serial bridge.
+
+The working file is `apps/api/.env` (untracked, ignored); `.env.example` files
+contain demo-only placeholders, never real secrets.
 
 | Variable | Example (dev) | Used by | Notes |
 |---|---|---|---|
-| `DATABASE_URL` | `postgres://hub:hub@localhost:5432/devicehub` | api, worker | App role (RLS enforced) |
+| `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5432/research_workspace` | api, worker | Local Compose uses `postgres`; app role (RLS planned for M10) |
 | `DATABASE_MIGRATOR_URL` | `postgres://hub_admin:…@localhost:5432/devicehub` | migrations | Owner role |
 | `CLICKHOUSE_URL` | `http://localhost:8123` | api, worker | |
 | `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD` | `hub` / `…` | api, worker | |
-| `MQTT_URL` | `mqtt://localhost:1883` | worker, api | Use `mqtts://…:8883` with TLS |
-| `MQTT_SERVICE_USER` / `MQTT_SERVICE_PASSWORD` | `svc_worker` / `…` | worker, api | Service ACL |
+| `MQTT_HOST` / `MQTT_PORT` | `mosquitto` / `1883` | hub-worker | Local Compose uses `mosquitto`; host-run uses `127.0.0.1`; TLS uses port `8883` |
+| `MQTT_USERNAME` / `MQTT_PASSWORD` | `hub` / `…` | hub-worker | Service ACL; generated locally by `mosquitto-init` |
+| `MQTT_TLS` | `false` | hub-worker | `true` for cloud brokers on `8883` |
+| `HUB_DATABASE_URL` | `postgres://devicehub_app:devicehub_app_change_me@postgres:5432/research_workspace` (Compose) | hub | Rust `core`/`parking` DB. Compose uses the non-`BYPASSRLS` `devicehub_app` role; host-run `.env.example` still shows the local `postgres` owner for convenience |
+| `HUB_MIGRATION_DATABASE_URL` | `postgres://postgres:postgres@postgres:5432/research_workspace` | hub | Optional owner URL used only for migrations; Compose sets it separately from the runtime role |
+| `HUB_TENANT_ID` | `0192a000-0000-7000-8000-000000000001` | hub | Deployment tenant for the single-tenant P5 slice; defaults to the seeded demo tenant and is never taken from a request |
+| `OUTBOX_RETENTION_HOURS` | `168` | hub | Delivered outbox rows older than this are pruned; undispatched rows are kept |
+| `OUTBOX_LAG_WARN_SECONDS` | `60` | hub | Warn when the oldest undispatched outbox row is older than this |
+| `HUB_API_TOKEN` | `dev-hub-agent-token` | hub, api, web | Same bearer token for `/v1/*` |
+| `HUB_OPERATOR_TOKEN` | `dev-hub-operator-token` | hub, web | Approver role for action decisions and incident resolution; never expose to the browser |
 | `JWT_SIGNING_KEY` | random 32+ bytes | api | Rotate via `kid` |
 | `SERVICE_HMAC_SECRET` | random | api, agent | Signs internal calls |
 | `DEVICE_COMMAND_KEY_SEED` | random | api | Derives per-device command keys |
@@ -102,45 +117,54 @@ uv run arq app.workers.WorkerSettings          # second terminal
 pnpm --filter web dev                          # from repo root, port 3000
 ```
 
-`DATABASE_URL` and `REDIS_URL` point at managed services; no local Postgres, Redis, or Compose stack is required today.
+`DATABASE_URL` and `REDIS_URL` point at managed services in the default host-run
+path. For a no-cloud local stack, use the Compose setup in §2 instead.
 
-### Planned — DeviceHub (not implemented)
+### Current — local Docker Compose (no cloud Postgres/Redis/MQTT)
 
 ```bash
-cp .env.example .env              # file does not exist yet
-just infra                        # postgres, mosquitto (no clickhouse in S1)
-just migrate                      # core migrations only in S1
-just seed                         # demo tenant, admin user, sample devices
-just up                           # hub-api, hub-worker, existing web
+cp deploy/.env.example deploy/.env
+docker compose -f deploy/compose.dev.yaml up --build
 ```
 
-The dashboard is the existing web app at http://localhost:3000; DeviceHub routes are added later. `just` commands are conventions to implement, not current commands.
+This starts local Postgres with pgvector, Redis, Mosquitto, the Rust hub, the
+Python API/worker, and the Next.js web container. Migrations run automatically;
+`0002_seed.sql` seeds one tenant and one bench device. The hub listens on
+`http://localhost:8080`, API on `http://localhost:8000`, web on
+`http://localhost:3000`, Postgres on `5432`, Redis on `6379`, MQTT on `1883`.
+
+Docs stay on the host:
+
+```bash
+pnpm install
+pnpm --filter docs dev         # http://localhost:3001
+```
+
+For web hot reload, stop the container and run the host dev server:
+
+```bash
+docker compose -f deploy/compose.dev.yaml stop web
+pnpm --filter web dev          # http://localhost:3000
+```
+
+DeviceHub dashboard routes live in `apps/web` under `/devicehub`. `just`
+commands are not current; use `docker compose …` and `pnpm …` above.
 
 ## 5. Migrations
 
 | Store | Tool | Location | Command | Status |
 |---|---|---|---|---|
-| PostgreSQL `public` (existing KB) | Alembic | `apps/api/alembic/versions/` | `uv run alembic upgrade head` | exists — do not rewrite |
-| PostgreSQL `core` | SQLx | `apps/hub-api/migrations/` | `just migrate-core` | planned |
-| PostgreSQL `agent`, `docs` | Python-side migrations | `apps/api/` (separate environment) | `just migrate-agent` | planned |
-| ClickHouse | ordered `.sql` + small runner | `migrations/clickhouse/` | `just migrate-ch` | **not before S2** |
+| PostgreSQL `public` (existing KB) | Alembic | `apps/api/alembic/versions/` | `uv run alembic upgrade head`; API container runs it on boot | exists — do not rewrite |
+| PostgreSQL `core` + `parking` | SQLx | `apps/hub/migrations/` | hub `all`/`api` applies `sqlx::migrate!` on boot | exists |
+| ClickHouse | ordered `.sql` + small runner | `migrations/clickhouse/` | — | **not before S2** |
 
-The existing `public` schema and Alembic chain must not be altered to accommodate DeviceHub; see [REPOSITORY_INTEGRATION](REPOSITORY_INTEGRATION.md) §4.
-
-```bash
-just migrate               # core only in S1; agent/docs later; clickhouse not before S2
-just migrate-new core add_incident_table   # create a new numbered migration
-just migrate-check         # CI: fresh DB migrates, offline SQLx metadata up to date
-just migrate-reset         # dev only: DeviceHub dev database ONLY — never the KB database
-```
-
-`migrate-reset` must never point at `DATABASE_URL`. The existing Knowledge Base database is not a scratch database.
+The existing `public` schema and Alembic chain must not be altered to accommodate DeviceHub; see [REPOSITORY_INTEGRATION](REPOSITORY_INTEGRATION.md) §4. `just` migration targets are not current commands. Use `docker compose … up --build` for a fresh local DB; use `uv run alembic upgrade head` for host-run. A `migrate-reset` style command, if added, must never point at the existing Knowledge Base database.
 
 Rules: forward-only migrations; each is reviewed with `EXPLAIN` where it adds indexes; RLS policies are created in the same migration as the table; CI applies all migrations to an empty database.
 
 ## 6. Running things
 
-The `just …` commands below are **planned** (no justfile exists). Use the current commands in §4 for the Knowledge Base.
+Current: `docker compose -f deploy/compose.dev.yaml up --build`, `cargo run -p devicehub-hub --bin all`, `uv run uvicorn app.main:app --reload --port 8000`, `uv run arq app.workers.WorkerSettings`, `pnpm dev`. The `just …` examples in this section are **planned** target shapes, not current commands.
 
 ### Backend (host)
 ```bash
@@ -182,8 +206,8 @@ Bench protocol first: wheels lifted or motors disconnected, motor power switch o
 
 ### Manual MQTT checks
 ```bash
-mosquitto_sub -h localhost -u svc_worker -P "$MQTT_SERVICE_PASSWORD" -t 'dh/v1/d/+/telemetry' -v
-mosquitto_pub -h localhost -u d_<device_id> -P <secret> \
+mosquitto_sub -h localhost -u hub -P "$HUB_MQTT_PASSWORD" -t 'dh/v1/d/+/telemetry' -v
+mosquitto_pub -h localhost -u d_<device_id> -P "$DEVICE_PASSWORD" \
   -t dh/v1/d/<device_id>/telemetry -f samples/telemetry-v1.json
 ```
 
@@ -229,11 +253,15 @@ Server-side environment (never prefix with `NEXT_PUBLIC_`):
 |---|---|---|
 | `HUB_API_URL` | `http://localhost:8080` | Hub base URL; on Render it is the service's public URL |
 | `HUB_API_TOKEN` | same value as the hub's `HUB_API_TOKEN` | Bearer token for `/v1/*` |
+| `HUB_OPERATOR_TOKEN` | same value as the hub's `HUB_OPERATOR_TOKEN` | Server-only approver token for `/api/parking/actions/*/decision` and `/api/parking/incidents/*/resolve` |
 
 The browser never talks to the hub directly. `EventSource` cannot send an
 `Authorization` header, so `app/api/devicehub/*` proxies attach the token and
 forward the hub's status and body unchanged. `Last-Event-ID` is forwarded, so a
-reconnect replays the gap.
+reconnect replays the gap. Parking uses the same boundary through
+`app/api/parking/*`; approval routes attach `HUB_OPERATOR_TOKEN` server-side.
+Parking also proxies `/v1/parking/stream` at `/api/parking/stream`; the worker
+dispatches `core.outbox` rows and the stream replays by outbox id.
 
 ```bash
 # terminal 1 — hub (from the repo root; env from apps/hub/.env)
@@ -242,6 +270,10 @@ cargo run -p devicehub-hub --bin all
 # terminal 2 — web
 cd apps/web && pnpm dev
 ```
+
+Open `http://localhost:3000/parking` for availability/booking and
+`http://localhost:3000/parking/operator` for incidents and approvals. The
+operator page needs `HUB_OPERATOR_TOKEN` in `apps/web/.env.local`.
 
 Cold start: a Render free instance sleeps after ~15 minutes of no inbound HTTP.
 The dashboard shows "Waking the device hub" for timeouts and offers a retry

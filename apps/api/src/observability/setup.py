@@ -180,5 +180,7 @@ class _NoOpObservation:
     disabled case.
     """
 
+    trace_id: str | None = None
+
     def update(self, **kwargs: Any) -> None:
         return

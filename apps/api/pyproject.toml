@@ -51,6 +51,7 @@ dependencies = [
     "websockets>=15.0.1",
     "pypdf>=6.14.2",
     "tree-sitter-language-pack>=1.14.3",
+    "mcp>=2.3.0",
 ]
 
 [dependency-groups]

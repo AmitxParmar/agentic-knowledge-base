@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: "/runs", label: "Runs" },
   { href: "/usage", label: "Usage" },
   { href: "/devicehub", label: "DeviceHub" },
+  { href: "/parking", label: "Parking" },
 ];
 
 export function SiteHeader() {

@@ -26,6 +26,7 @@ def test_registry_covers_all_model_prompts() -> None:
         "research.planner",
         "research.synthesis",
         "retrieval.hyde",
+        "parking.investigator",
     }
 
 

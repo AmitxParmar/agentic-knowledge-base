@@ -230,6 +230,18 @@ class Settings(BaseSettings):
     )
     AUTH_TOKEN_TTL: int = Field(default=43_200, description="Token lifetime in seconds (12h)")
 
+    # ── DeviceHub MCP tools (ADR-0018) ────────────────────────────────────
+    # The MCP servers are read-only adapters over the Rust hub HTTP API. They
+    # hold no database credentials: HUB_API_TOKEN is the hub service token and
+    # MCP_TOKEN_SECRET signs the short-lived per-run tokens the tools verify.
+    HUB_API_URL: str = Field(default="http://127.0.0.1:8080", description="Rust hub base URL")
+    HUB_API_TOKEN: str = Field(default="", description="Service bearer token for hub reads")
+    MCP_TOKEN_SECRET: str = Field(default="", description="HS256 secret for per-run MCP tokens")
+    MCP_TOOL_TIMEOUT_SECONDS: float = Field(default=5.0, description="Per tool-call deadline")
+    DEVICEHUB_DOCS_WORKSPACE_ID: str = Field(
+        default="", description="KB workspace containing parking manuals/postmortems for M6/M8"
+    )
+
     # ── Semantic Cache (ADR-007) ─────────────────────────────────────────
     # Caches completed research answers keyed by query embedding similarity.
     # Safe to enable now that document-change invalidation ships with it.

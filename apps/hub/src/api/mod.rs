@@ -1,6 +1,9 @@
 //! HTTP surface: health, read endpoints, and the SSE stream.
 
+mod actions;
 mod auth;
+mod incidents;
+mod parking;
 mod routes;
 pub mod sse;
 
@@ -9,7 +12,7 @@ use std::time::Duration;
 use axum::{
     http::{header, HeaderValue, Method},
     middleware,
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -23,7 +26,34 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/devices/{id}", get(routes::get_device))
         .route("/v1/devices/{id}/telemetry", get(routes::list_telemetry))
         .route("/v1/stream", get(sse::stream))
+        .route("/v1/parking/stream", get(sse::parking_stream))
         .route("/v1/stats", get(routes::stats))
+        .route("/v1/parking/lots", get(parking::list_lots))
+        .route("/v1/incidents", get(incidents::list))
+        .route("/v1/incidents/{id}", get(incidents::detail))
+        .route("/v1/incidents/{id}/resolve", post(incidents::resolve))
+        .route("/v1/agent/actions", post(actions::create))
+        .route("/v1/actions", get(actions::list))
+        .route("/v1/actions/{id}", get(actions::detail))
+        .route("/v1/actions/{id}/decision", post(actions::decision))
+        .route("/v1/actions/{id}/cancel", post(actions::cancel))
+        .route("/v1/parking/availability", get(parking::list_availability))
+        .route(
+            "/v1/parking/lots/{id}/states",
+            get(parking::list_lot_states),
+        )
+        .route(
+            "/v1/parking/reservations",
+            get(parking::list_reservations).post(parking::hold),
+        )
+        .route(
+            "/v1/parking/reservations/{id}",
+            get(parking::get_reservation),
+        )
+        .route(
+            "/v1/parking/reservations/{id}/{action}",
+            post(parking::transition),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
@@ -38,7 +68,7 @@ pub fn router(state: AppState) -> Router {
 
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
-        .allow_methods([Method::GET])
+        .allow_methods([Method::GET, Method::POST])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
         .max_age(Duration::from_secs(600));
 

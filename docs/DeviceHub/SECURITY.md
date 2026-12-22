@@ -133,6 +133,8 @@ Test every safety behavior on hardware and record it: obstacle stop, `stop`, `es
 ## 8. Secrets and configuration
 
 - No secrets in git. `.env.example` lists names only. Local dev uses `.env` (ignored); CI uses encrypted secrets. A secrets manager is the production path.
+- Source and rotation for each value: [PRODUCTION_RUNBOOK §2](parking/PRODUCTION_RUNBOOK.md). `.env` files are excluded from Git and the Docker build context; `scripts/check-no-secrets.sh` runs in CI.
+- The hub refuses to boot when `APP_ENV=production` and a bearer token uses a demo value (`dev-*`, `*-change-me`, `*_change_me`); see [ADR-0021](adr/0021-production-secret-guard.md). This is a guardrail, not a strength check.
 - Separate keys: JWT signing, HMAC for service calls, per-device command keys, DB roles, broker service accounts.
 - Key rotation procedure documented; JWT supports `kid` for rotation.
 - Dependency and image scanning (cargo-audit/deny, pip-audit, npm audit, container scan) and an SBOM in CI.
@@ -176,3 +178,32 @@ Out of scope: physical tampering with the robot, nation-state adversaries, side 
 - Fuzzing of MQTT payload parsers and serial frame decoder
 - Crash/restart tests: no duplicate command execution
 - Dependency and container scanning in CI
+
+## 13. P5 implementation checklist
+
+Sections 1–12 describe the target design. This table records what the local
+prototype actually implements and what remains open. Only hardware-dependent
+items use `[HW-TBD]`.
+
+| Control | Status | Evidence |
+|---|---|---|
+| Tenant isolation: RLS on all tenant tables, deployment `HUB_TENANT_ID`, non-`BYPASSRLS` runtime role | Implemented (P5) | `apps/hub/migrations/0010_tenant_rls.sql`, `crates/common/src/config.rs`, `apps/hub/src/db.rs`, `apps/hub/tests/rls.rs`, `deploy/postgres/devicehub-app.sql`, [ADR-0009](adr/0009-tenant-isolation-rls.md) |
+| Outbox guardrails: one `core.outbox`, `FOR UPDATE SKIP LOCKED` lease, 168 h retention prune, 60 s lag warning | Implemented (P5) | `apps/hub/migrations/0009_outbox.sql`, `apps/hub/src/outbox.rs`, `apps/hub/tests/outbox.rs`, [M10 §4](parking/M10_PRODUCTION_READINESS.md#4-p5-rls-tenant-context-and-outbox-retention-slice-implemented-2026-12-09) |
+| Rate limiting: per-token bucket, `429` + `Retry-After` after auth | Implemented (P5, single process) | `apps/hub/src/rate_limit.rs`, `apps/hub/src/api/auth.rs`, [ADR-0020](adr/0020-in-house-rate-limiting.md); shared store remains open for horizontal scale |
+| Production secret guard: reject `dev-*` / `*-change-me` bearer tokens when `APP_ENV=production` | Implemented (P5.3, Rust hub) | `crates/common/src/config.rs`, [ADR-0021](adr/0021-production-secret-guard.md), `cargo test -p devicehub-common production`; Python API/web validation remains post-P5 |
+| Secret hygiene: tracked-env/live-key scan, `.env` excluded from Git and Docker context | Implemented (P5.4) | `scripts/check-no-secrets.sh`, `.github/workflows/ci.yml`, `.gitignore`, `.dockerignore`, [runbook §2](parking/PRODUCTION_RUNBOOK.md#2-secrets) |
+| MQTT auth/ACLs: per-device credentials, own-topic ACLs, anonymous lockout | Implemented (local broker) | `deploy/mosquitto/acl`, `deploy/verify-mqtt-acl.sh` (four checks pass) |
+| MQTT persistent session and broker bounds | Implemented (local broker) | `apps/hub/src/worker/mod.rs` (`clean_session=false`), `deploy/mosquitto/mosquitto.conf`, [runbook §1](parking/PRODUCTION_RUNBOOK.md#1-mqtt-posture) |
+| MQTT TLS on 8883 with `MQTT_TLS=true` | Deployment config (open) | Commented listener in `deploy/mosquitto/mosquitto.conf`, [runbook §1](parking/PRODUCTION_RUNBOOK.md#1-mqtt-posture); no certificates are committed |
+| Device credential rotation synced from `core.device_credential` | Open (deployment) | Local rotation procedure in [runbook §1](parking/PRODUCTION_RUNBOOK.md#1-mqtt-posture); broker sync/revocation is not implemented yet |
+| Approval separation: agent requests, human operator approves, Rust validates and executes | Implemented (M7/P5) | `apps/hub/src/actions.rs`, `apps/hub/src/api/actions.rs`, `apps/hub/tests/actions.rs`, `apps/web/app/api/parking/actions/[id]/decision/route.ts`, [ADR-0005](adr/0005-deterministic-safety-llm-requests-only.md), [ADR-0019](adr/0019-role-bearing-demo-tokens.md) |
+| Browser boundary: same-origin proxies keep hub tokens server-only | Implemented (P3) | `apps/web/lib/devicehub.ts`, `apps/web/app/api/parking/**/route.ts`, [P3](parking/P3_USER_PROTOTYPE.md) |
+| Parking SSE (domain cursor `core.outbox.id`) separate from telemetry stream | Implemented (P3/P5) | `apps/hub/src/api/sse.rs`, `apps/hub/src/outbox.rs`, [P3](parking/P3_USER_PROTOTYPE.md); `./deploy/demo.sh` observes `reservation.updated` and `action.updated` |
+| Backup/restore drill against a scratch database | Implemented (local drill); scheduled/off-host backups open | `deploy/backup-restore.sh`, [runbook §3](parking/PRODUCTION_RUNBOOK.md#3-backup-and-restore-drill), [M10 §4e](parking/M10_PRODUCTION_READINESS.md#4e-backuprestore-drill-implemented-2026-12-20) |
+| Containerized web: Next.js standalone, non-root, server-only hub env | Implemented (local) | `apps/web/Dockerfile`, `apps/web/next.config.js`, `deploy/compose.dev.yaml`, [M10 §4f](parking/M10_PRODUCTION_READINESS.md#4f-containerized-web-implemented-2026-12-20) |
+| CI gates: Rust/Python/TS checks plus secret scan and compose config | Implemented (P5.4) | `.github/workflows/ci.yml` (read-only `contents` permission) |
+| Runnable end-to-end local demo | Implemented (P5.8) | `deploy/demo.sh`, [M10 §4g](parking/M10_PRODUCTION_READINESS.md#4g-security-checklist-and-runnable-demo-implemented-2026-12-23) |
+| Real user authentication, sessions and membership RBAC | Open (post-P5) | `apps/hub/src/api/auth.rs` (demo bearer tokens), [P4 §7](parking/P4_SYSTEM_DESIGN_CLOSURE.md#7-tenant-user-and-authentication-model), [M10 §5](parking/M10_PRODUCTION_READINESS.md#5-still-deferred-in-m10-not-done-in-this-slice) |
+| Prompt-injection regression corpus in CI | Open (post-P5) | `SECURITY.md` §6 target; hub request/approval gating covered in `apps/hub/tests/actions.rs`; corpus not yet added |
+| ClickHouse tenant row policies | Deferred (S2) | [ADR-0004](adr/0004-postgres-clickhouse-pgvector.md), [M10 §5](parking/M10_PRODUCTION_READINESS.md#5-still-deferred-in-m10-not-done-in-this-slice); PostgreSQL is the only store in P5 |
+| Hardware safety limits, physical e-stop tests and IR occupancy thresholds | Hardware `[HW-TBD]` | `docs/DeviceHub/HARDWARE_INVENTORY.md`, [INGEST_HOT_PATH](parking/INGEST_HOT_PATH.md), `apps/hub/migrations/0012_slot_sensor_calibration.sql`; real telemetry stays fail-closed until `occupied_below` is measured |

@@ -7,4 +7,5 @@ Import this module anywhere model registration is required (e.g. alembic/env.py,
 """
 import src.auth.models
 import src.ingestion.models
+import src.devicehub.models  # noqa: F401
 import src.research.models  # noqa: F401

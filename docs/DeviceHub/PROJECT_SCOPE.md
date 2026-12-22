@@ -6,6 +6,22 @@ Features, MVP, exclusions and success criteria for DeviceHub AI. Requirement IDs
 
 DeviceHub AI is a modular-monorepo IoT platform. A Rust backend ingests MQTT telemetry from one real Arduino robot and many simulated devices, stores state in PostgreSQL and history in ClickHouse, detects incidents with deterministic rules, and exposes a Next.js dashboard. A Python/LangGraph agent investigates incidents with RAG and narrow tools, and can only *request* actions that pass human approval and backend safety validation.
 
+### 1.1 Parking domain (V1)
+
+DeviceHub also hosts a first-class parking product domain: **Parking Operations &
+Intelligence Platform (POIP)**. It is a new product on the existing device plane,
+not a feature toggle inside the bench-robot demo.
+
+- Reuses the existing Rust hub, MQTT ingest, Neon Postgres, SSE and dashboard.
+- Adds `parking.*` tables; extends `core.incident` and adds `core.action_request`.
+- V1: three bench slots mapped to three IR channels, 200 simulated slots, one investigator agent.
+- MCP tools are read-only; consequential writes go through Rust + human approval.
+- No vehicle identification, payments, mobile app or ANPR in V1.
+- No duplicate device, telemetry or incident models.
+
+Full scope: [parking/01-product-scope](parking/01-product-scope.md). Decision:
+[ADR-0016](adr/0016-parking-first-class-domain.md).
+
 ## 2. Build order (vertical slices)
 
 Rule: finish a slice end to end before starting the next. Phase numbers match the project plan.
@@ -18,6 +34,23 @@ Rule: finish a slice end to end before starting the next. Phase numbers match th
 | **S3 Intelligence** | 7 | Rules → incidents → LangGraph investigation → approval → verified outcome |
 | **S4 Experience** | 8 | Full dashboard with live telemetry, incidents, approvals, audit |
 | **S5 Hardening** | 9, 10 | Observability, chaos tests, security docs, benchmarks, eval suite, demo |
+
+Parking milestones are separate (`M0–M10`) to avoid the phase-number collision with
+the slices above. See [parking/09-roadmap](parking/09-roadmap.md).
+
+| Milestone | Outcome |
+|---|---|
+| M0 | Existing telemetry plane (done) |
+| M1 | Domain, data and scope docs accepted |
+| M2 | Booking engine with concurrency safety |
+| M3 | Event engine + simulator |
+| M4 | Deterministic incidents |
+| M5 | Read-only MCP servers |
+| M6 | Single investigator + RAG |
+| M7 | Approval + controlled actions |
+| M8 | Durable workflows |
+| M9 | Observability, evaluation, chaos |
+| M10 | Production readiness and portfolio |
 
 ## 3. Features
 
@@ -60,6 +93,10 @@ Rule: finish a slice end to end before starting the next. Phase numbers match th
 - Training or fine-tuning models
 - Production hardware certification; the robot is a prototype used only in a controlled setting
 - Custom MQTT broker implementation or custom time-series database
+
+Parking V1 additionally excludes vehicle identification (ANPR/RFID/cameras),
+payments and billing, barrier control, mobile apps, public signup and multi-agent
+orchestration. See [parking/01-product-scope §5](parking/01-product-scope.md#5-explicit-non-goals-v1).
 
 ## 5. Success criteria
 

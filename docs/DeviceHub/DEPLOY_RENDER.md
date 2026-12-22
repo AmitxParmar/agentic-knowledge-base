@@ -71,7 +71,11 @@ triggers a new deploy, which is the redeploy referenced above.
 
 | Variable | Required | Example | Notes |
 |---|---|---|---|
-| `HUB_DATABASE_URL` | **yes** | `postgresql://…@ep-…-pooler.…neon.tech/devicehub?sslmode=require` | Use the **pooled** Neon URL |
+| `HUB_DATABASE_URL` | **yes** | `postgresql://…@ep-…-pooler.…neon.tech/devicehub?sslmode=require` | Use the **pooled** Neon URL for the non-`BYPASSRLS` runtime role |
+| `HUB_MIGRATION_DATABASE_URL` | no | `postgresql://owner:…@ep-…/devicehub?sslmode=require` | Optional owner URL used only for migrations; set it when the runtime role is separate |
+| `HUB_TENANT_ID` | **yes** in production | `0192a000-0000-7000-8000-000000000001` | Single deployment tenant. Defaults to the seeded demo tenant when omitted |
+| `OUTBOX_RETENTION_HOURS` | no | `168` | Delivered outbox retention; defaults to 7 days |
+| `OUTBOX_LAG_WARN_SECONDS` | no | `60` | Warning threshold for the oldest undispatched outbox row |
 | `HUB_API_TOKEN` | **yes** | 32+ random chars | Must match the web app's `HUB_API_TOKEN` |
 | `MQTT_HOST` | **yes** | `xxxx.ala.asia-southeast1.emqxsl.com` | Broker hostname, no scheme |
 | `MQTT_PORT` | **yes** | `8883` | TLS port |
