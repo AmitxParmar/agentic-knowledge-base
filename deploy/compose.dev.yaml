@@ -115,6 +115,7 @@ services:
       mosquitto:
         condition: service_started
     environment:
+      APP_ENV: ${APP_ENV:-development}
       HUB_DATABASE_URL: postgres://devicehub_app:devicehub_app_change_me@postgres:5432/research_workspace
       HUB_MIGRATION_DATABASE_URL: postgres://postgres:postgres@postgres:5432/research_workspace
       HUB_TENANT_ID: ${HUB_TENANT_ID:-0192a000-0000-7000-8000-000000000001}

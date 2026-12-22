@@ -24,6 +24,7 @@ Each ADR records one significant decision: context, the decision, alternatives, 
 | [0018](0018-python-mcp-servers-over-hub-http.md) | Python MCP servers over the hub HTTP API, stdio transport | Accepted |
 | [0019](0019-role-bearing-demo-tokens.md) | Role comes from which demo token is presented; approvals fail closed | Accepted |
 | [0020](0020-in-house-rate-limiting.md) | In-house per-token token-bucket rate limiting | Accepted |
+| [0021](0021-production-secret-guard.md) | Fail-closed production secret guard for demo tokens | Accepted |
 
 ## Template
 

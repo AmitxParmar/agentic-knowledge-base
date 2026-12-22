@@ -73,6 +73,9 @@ Rules:
 
 - No secret in a client bundle, prompt, tool output or log. Demo tokens are
   named `dev-*` / `*-change-me` and are only valid on localhost.
+- Set `APP_ENV=production` only with real tokens: the hub refuses to boot with
+  a demo bearer token in production (ADR-0021). Leave `APP_ENV` unset or
+  `development` for local Compose.
 - Rotate on exposure; assume demo values are public.
 - `.env` files are excluded from Git and from Docker build context
   (`.gitignore`, `.dockerignore`).

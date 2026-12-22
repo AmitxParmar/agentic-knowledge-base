@@ -20,6 +20,8 @@ pub enum ConfigError {
     Missing(&'static str),
     #[error("{name} is invalid: {value:?}")]
     Invalid { name: &'static str, value: String },
+    #[error("{0} uses a demo value; set a real secret when APP_ENV=production")]
+    DemoToken(&'static str),
 }
 
 /// Runtime settings shared by the API and the ingest worker.
@@ -94,6 +96,18 @@ impl Settings {
         let operator_token = optional(&get, "HUB_OPERATOR_TOKEN");
         let admin_token = optional(&get, "HUB_ADMIN_TOKEN");
 
+        if optional(&get, "APP_ENV").is_some_and(|env| env.eq_ignore_ascii_case("production")) {
+            for (name, value) in [
+                ("HUB_API_TOKEN", Some(api_token.as_str())),
+                ("HUB_OPERATOR_TOKEN", operator_token.as_deref()),
+                ("HUB_ADMIN_TOKEN", admin_token.as_deref()),
+            ] {
+                if value.is_some_and(is_demo_token) {
+                    return Err(ConfigError::DemoToken(name));
+                }
+            }
+        }
+
         let port: u16 = parse_or(&get, "PORT", 8080)?;
         let host = optional(&get, "HUB_BIND_HOST").unwrap_or_else(|| "0.0.0.0".to_string());
         let bind = format!("{host}:{port}")
@@ -146,6 +160,11 @@ impl Settings {
             rate_limit_burst: parse_or(&get, "RATE_LIMIT_BURST", 100u32)?.clamp(1, 100_000),
         })
     }
+}
+
+/// Demo credentials are only valid for local development (ADR-0021).
+fn is_demo_token(value: &str) -> bool {
+    value.starts_with("dev-") || value.ends_with("-change-me") || value.ends_with("_change_me")
 }
 
 fn required<F>(get: &F, key: &'static str) -> Result<String, ConfigError>
@@ -275,6 +294,47 @@ mod tests {
             settings(&[("HUB_DATABASE_URL", "postgres://x")]).unwrap_err(),
             ConfigError::Missing("HUB_API_TOKEN")
         );
+    }
+
+    #[test]
+    fn production_rejects_demo_tokens() {
+        for (key, value) in [
+            ("HUB_API_TOKEN", "dev-hub-agent-token"),
+            ("HUB_API_TOKEN", "api-change-me"),
+            ("HUB_OPERATOR_TOKEN", "dev-hub-operator-token"),
+            ("HUB_ADMIN_TOKEN", "admin_change_me"),
+        ] {
+            let mut pairs = vec![
+                ("APP_ENV", "production"),
+                ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+                ("HUB_API_TOKEN", "real-api-token"),
+            ];
+            if key != "HUB_API_TOKEN" {
+                pairs.push((key, value));
+            } else {
+                pairs[2] = (key, value);
+            }
+            assert_eq!(settings(&pairs).unwrap_err(), ConfigError::DemoToken(key));
+        }
+    }
+
+    #[test]
+    fn production_accepts_real_tokens_and_development_allows_demo() {
+        let prod = settings(&[
+            ("APP_ENV", "production"),
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "real-api-token"),
+            ("HUB_OPERATOR_TOKEN", "real-operator-token"),
+        ])
+        .expect("real tokens are valid in production");
+        assert_eq!(prod.api_token, "real-api-token");
+
+        let dev = settings(&[
+            ("HUB_DATABASE_URL", "postgres://localhost/dh"),
+            ("HUB_API_TOKEN", "dev-hub-agent-token"),
+        ])
+        .expect("demo tokens remain valid in development");
+        assert_eq!(dev.api_token, "dev-hub-agent-token");
     }
 
     #[test]

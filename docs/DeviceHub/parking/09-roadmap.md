@@ -24,12 +24,12 @@ phase-number collision in the original plan.
 | **M7** | Approval and actions | Action catalog, decision API, audit (UI deferred) | No action executes without a decision row |
 | **M8** | Durability | Queue, checkpoints, leases, resume | Done: kill/restart and approval-restart gates passed |
 | **M9** | Observability and eval | Langfuse spans, run metrics, 50 scenarios | Done: live p95 29.537 s; 50 scenarios pass |
-| **M10** | Production readiness | Security, CI/CD, docs, demo | **In progress** — local-Docker slice; RLS, rate limits, MQTT posture, secrets/CI, backup drill and web container implemented |
+| **M10** | Production readiness | Security, CI/CD, docs, demo | **In progress** — local-Docker slice; RLS, rate limits, production secret guard, MQTT posture, secrets/CI, backup drill and web container implemented |
 | **P1** | Reservation prototype core | Read APIs, logical slot projection, atomic reservation event | Implemented — gates pass; see [P1 record](P1_RESERVATION_PROTOTYPE.md) |
 | **P2** | Reservation event contract | `core.outbox`, reservation/action events, claim/retry | Implemented — gates pass; see [P2 record](P2_RESERVATION_EVENT_CONTRACT.md) |
 | **P3** | User prototype | Availability, booking, reservation status, operator incidents/approvals | Complete — UI, dispatcher/domain SSE and live smoke pass; see [P3 record](P3_USER_PROTOTYPE.md) |
 | **P4** | System design closure | Final state machine, event catalog, tenant/user/auth model, invariants, sequence diagrams | Accepted — design only; see [P4 record](P4_SYSTEM_DESIGN_CLOSURE.md) |
-| **P5** | Production hardening | RLS, production MQTT, rate limits, secrets, CI/CD, backup verification | In progress — RLS, rate limits, MQTT posture, secrets/CI, backup drill and web container implemented; see [M10 record](M10_PRODUCTION_READINESS.md) and [runbook](PRODUCTION_RUNBOOK.md) |
+| **P5** | Production hardening | RLS, production MQTT, rate limits, secrets, CI/CD, backup verification | In progress — RLS, rate limits, production secret guard, MQTT posture, secrets/CI, backup drill and web container implemented; see [M10 record](M10_PRODUCTION_READINESS.md) and [runbook](PRODUCTION_RUNBOOK.md) |
 
 ## 2. Gates
 

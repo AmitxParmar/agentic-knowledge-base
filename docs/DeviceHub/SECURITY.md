@@ -133,6 +133,8 @@ Test every safety behavior on hardware and record it: obstacle stop, `stop`, `es
 ## 8. Secrets and configuration
 
 - No secrets in git. `.env.example` lists names only. Local dev uses `.env` (ignored); CI uses encrypted secrets. A secrets manager is the production path.
+- Source and rotation for each value: [PRODUCTION_RUNBOOK §2](parking/PRODUCTION_RUNBOOK.md). `.env` files are excluded from Git and the Docker build context; `scripts/check-no-secrets.sh` runs in CI.
+- The hub refuses to boot when `APP_ENV=production` and a bearer token uses a demo value (`dev-*`, `*-change-me`, `*_change_me`); see [ADR-0021](adr/0021-production-secret-guard.md). This is a guardrail, not a strength check.
 - Separate keys: JWT signing, HMAC for service calls, per-device command keys, DB roles, broker service accounts.
 - Key rotation procedure documented; JWT supports `kid` for rotation.
 - Dependency and image scanning (cargo-audit/deny, pip-audit, npm audit, container scan) and an SBOM in CI.

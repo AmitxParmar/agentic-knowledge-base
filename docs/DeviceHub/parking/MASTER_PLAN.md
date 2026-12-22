@@ -24,12 +24,12 @@ approved separately. Do not implement a later phase early.
 | M7 | Approval and actions — [implemented, subset](M7_APPROVAL_ACTIONS.md), no UI/worker |
 | M8 | Durable workflows — [closed, manual gates passed](M8_DURABLE_WORKFLOWS.md) |
 | M9 | Observability and evaluation — [closed, live DB gates passed](M9_OBSERVABILITY_EVAL.md) |
-| Next | P5 / M10 — [production readiness](M10_PRODUCTION_READINESS.md); RLS, rate limiting, MQTT posture, secrets/CI, backup drill and web container implemented |
+| Next | P5 / M10 — [production readiness](M10_PRODUCTION_READINESS.md); RLS, rate limiting, production secret guard, MQTT posture, secrets/CI, backup drill and web container implemented |
 | P1 | Reservation prototype core — [implemented, gates pass](P1_RESERVATION_PROTOTYPE.md); M10 hardening paused for prototype completion |
 | P2 | Reservation event contract — [implemented, gates pass](P2_RESERVATION_EVENT_CONTRACT.md) |
 | P3 | User prototype — [complete](P3_USER_PROTOTYPE.md); UI, outbox dispatcher and domain SSE wired |
 | P4 | System design closure — [accepted](P4_SYSTEM_DESIGN_CLOSURE.md); state machine, events, auth/tenant model, invariants and sequence diagrams |
-| P5 | Production hardening — [in progress](M10_PRODUCTION_READINESS.md); RLS, rate limiting, MQTT posture, secrets/CI, backup drill and web container implemented; [runbook](PRODUCTION_RUNBOOK.md) |
+| P5 | Production hardening — [in progress](M10_PRODUCTION_READINESS.md); RLS, rate limiting, production secret guard, MQTT posture, secrets/CI, backup drill and web container implemented; [runbook](PRODUCTION_RUNBOOK.md) |
 
 ## 2. How to run this with coding agents
 

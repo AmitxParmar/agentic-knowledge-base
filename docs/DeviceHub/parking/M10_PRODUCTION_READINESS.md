@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | P5 in progress — RLS, rate limiting, MQTT posture, secrets/CI, backup drill and containerized UI implemented; real auth and deployment TLS certs remain |
-| Date | 2026-11-29 (P5 slices 2026-12-09 … 2026-12-20) |
+| Status | P5 in progress — RLS, rate limiting, production secret guard, MQTT posture, secrets/CI, backup drill and containerized UI implemented; real auth and deployment TLS certs remain |
+| Date | 2026-11-29 (P5 slices 2026-12-09 … 2026-12-23) |
 | Parent | [MASTER_PLAN](MASTER_PLAN.md) |
 | Prerequisites | M8 closed; M9 closed; P1–P4 closed; no new host added |
 
@@ -127,6 +127,7 @@ The dev listener stays plaintext on localhost. Production must terminate TLS on
 | Change | Location |
 |---|---|
 | Tracked-env and live-key-prefix scan | `scripts/check-no-secrets.sh` |
+| Production boot rejects `dev-*` / `*-change-me` bearer tokens when `APP_ENV=production` (error names the variable, not the value) | `crates/common/src/config.rs`, [ADR-0021](../adr/0021-production-secret-guard.md) |
 | CI `security` job: secret scan + `docker compose config --quiet` | `.github/workflows/ci.yml` |
 | CI read-only `contents` permission; fixed the malformed `eval` job header | `.github/workflows/ci.yml` |
 | `.env` files excluded from Git and from the Docker build context | `.gitignore`, `.dockerignore` |
@@ -177,6 +178,8 @@ Verified: `/`, `/parking`, `/parking/operator` and `/api/parking/lots` return
 - `./deploy/backup-restore.sh` — dump/restore/count/migration-head comparison
   passes.
 - `./scripts/check-no-secrets.sh` — no tracked env files or obvious live keys.
+- `cargo test -p devicehub-common` — production rejects demo tokens; development
+  and real production tokens still boot.
 - `docker compose -f deploy/compose.dev.yaml build web` and
   `curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/parking` → 200.
 - `TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/<scratch> \
@@ -192,7 +195,8 @@ Verified: `/`, `/parking`, `/parking/operator` and `/api/parking/lots` return
   delivered-row pruning.
 
 No secrets are committed. Demo-only tokens are explicitly named `*-change-me` or
-`dev-*` and are not suitable off localhost.
+`dev-*` and are not suitable off localhost; a production hub refuses to boot
+with them (ADR-0021).
 
 ## 7. Prototype-completion record
 
