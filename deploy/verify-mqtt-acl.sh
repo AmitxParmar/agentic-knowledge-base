@@ -33,13 +33,15 @@ check() {
 }
 
 # 1. A device may publish to its own event topic and the hub can read it.
+# Pass explicit client ids: the broker rejects empty ids, and a failed publisher
+# would otherwise look like a "denied" publish in the negative checks.
 own=$(broker "
   rm -f /tmp/acl_own.out
   (timeout 6 mosquitto_sub -h localhost -p 1883 -u hub -P '$HUB_PASSWORD' \
-     -t 'dh/v1/d/$DEVICE_ID/event' -C 1 -W 4 > /tmp/acl_own.out 2>/dev/null &)
+     -i acl-own-sub -t 'dh/v1/d/$DEVICE_ID/event' -C 1 -W 4 > /tmp/acl_own.out 2>/dev/null &)
   sleep 1
   mosquitto_pub -q 1 -h localhost -p 1883 -u '$DEVICE_USER' -P '$DEVICE_PASSWORD' \
-    -t 'dh/v1/d/$DEVICE_ID/event' -m acl-probe
+    -i acl-own-pub -t 'dh/v1/d/$DEVICE_ID/event' -m acl-probe
   sleep 2
   cat /tmp/acl_own.out
 ")
@@ -50,17 +52,17 @@ check "device publish to own topic is delivered" "acl-probe" "$own"
 cross=$(broker "
   rm -f /tmp/acl_cross.out
   (timeout 6 mosquitto_sub -h localhost -p 1883 -u hub -P '$HUB_PASSWORD' \
-     -t 'dh/v1/d/$OTHER_ID/telemetry' -C 1 -W 4 > /tmp/acl_cross.out 2>/dev/null &)
+     -i acl-cross-sub -t 'dh/v1/d/$OTHER_ID/telemetry' -C 1 -W 4 > /tmp/acl_cross.out 2>/dev/null &)
   sleep 1
   mosquitto_pub -q 1 -h localhost -p 1883 -u '$DEVICE_USER' -P '$DEVICE_PASSWORD' \
-    -t 'dh/v1/d/$OTHER_ID/telemetry' -m acl-cross
+    -i acl-cross-pub -t 'dh/v1/d/$OTHER_ID/telemetry' -m acl-cross
   sleep 2
   cat /tmp/acl_cross.out
 ")
 check "cross-device publish is dropped" "" "$cross"
 
 # 3. Anonymous clients cannot connect at all.
-if broker "mosquitto_pub -h localhost -p 1883 -t 'dh/v1/d/$OTHER_ID/telemetry' -m anon >/dev/null 2>&1"; then
+if broker "mosquitto_pub -h localhost -p 1883 -i acl-anon-pub -t 'dh/v1/d/$OTHER_ID/telemetry' -m anon >/dev/null 2>&1"; then
   check "anonymous publish is refused" "refused" "accepted"
 else
   check "anonymous publish is refused" "refused" "refused"
@@ -70,10 +72,10 @@ fi
 leak=$(broker "
   rm -f /tmp/acl_leak.out
   (timeout 6 mosquitto_sub -h localhost -p 1883 -u '$DEVICE_USER' -P '$DEVICE_PASSWORD' \
-     -t 'dh/v1/d/$OTHER_ID/cmd' -C 1 -W 4 > /tmp/acl_leak.out 2>/dev/null &)
+     -i acl-leak-sub -t 'dh/v1/d/$OTHER_ID/cmd' -C 1 -W 4 > /tmp/acl_leak.out 2>/dev/null &)
   sleep 1
   mosquitto_pub -q 1 -h localhost -p 1883 -u hub -P '$HUB_PASSWORD' \
-    -t 'dh/v1/d/$OTHER_ID/cmd' -m acl-leak
+    -i acl-leak-pub -t 'dh/v1/d/$OTHER_ID/cmd' -m acl-leak
   sleep 2
   cat /tmp/acl_leak.out
 ")
